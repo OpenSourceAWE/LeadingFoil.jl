@@ -43,13 +43,13 @@ central_difference(f, x; h = 1e-5) = (f(x + h) - f(x - h)) / 2h
         @test all(point.confidence < 0.01 for point in outside)
     end
 
-    @testset "far past stall the result is the post-stall model" begin
-        for alpha in (-60.0, 50.0, 85.0)
-            result = coefficients(PROFILE, alpha, 5e6)
-            separated = post_stall_coefficients(alpha, 5e6)
-            @test result.cl ≈ separated.cl
-            @test result.cd ≈ separated.cd
-            @test result.cm ≈ separated.cm
+    @testset "far past stall the network follows the post-stall model" begin
+        for alpha in (-150.0, -60.0, 50.0, 85.0, 120.0, 175.0), Re in (1e6, 2e7)
+            result = coefficients(PROFILE, alpha, Re)
+            separated = post_stall_coefficients(alpha, Re)
+            @test result.cl ≈ separated.cl atol = 0.03
+            @test result.cd ≈ separated.cd rtol = 0.05
+            @test result.cm ≈ separated.cm atol = 0.03
         end
     end
 

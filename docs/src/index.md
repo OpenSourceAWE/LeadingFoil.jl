@@ -1,6 +1,6 @@
 # LeadingFoil.jl
 
-Lift, drag and pitching moment coefficients of leading-edge-inflatable (LEI) kite profiles from a small neural network trained on Kasper Masure's RANS CFD of about 135 000 profile, angle-of-attack and Reynolds-number combinations. It follows NeuralFoil's design: a network evaluated in plain Julia from committed weights, a confidence output that falls off outside the training data, and a separated-flow model blended in past the trained angles of attack. Every output is smooth and differentiable in every input.
+Lift, drag and pitching moment coefficients of leading-edge-inflatable (LEI) kite profiles from a small neural network trained on Kasper Masure's RANS CFD of about 135 000 profile, angle-of-attack and Reynolds-number combinations. It follows NeuralFoil's design: a network evaluated in plain Julia from committed weights, a confidence output that falls off outside the training data, and a separated-flow model it learned past the CFD's angles of attack, so one network covers the whole circle from -180° to 180°. Every output is smooth and differentiable in every input.
 
 ```julia
 using LeadingFoil
@@ -23,4 +23,4 @@ The shape parameters carry the names of VortexStepMethod.jl's geometry YAML: tub
 | `alpha` | -10° to 22° |
 | `Re` | 1e6 to 2e7 |
 
-Outside these ranges `confidence` decays towards zero. Past the trained angles of attack the coefficients blend into [`post_stall_coefficients`](@ref), which they equal far past stall.
+Outside these ranges `confidence` decays towards zero. Past the CFD's angles of attack the network was trained on [`post_stall_coefficients`](@ref), joined to each profile's last converged CFD values, and follows it closely far past stall.

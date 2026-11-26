@@ -114,11 +114,11 @@ converged CFD cases of `polar`, each offset decaying by e every `decay` degrees 
 function joined_post_stall(alpha, polar::AbstractVector{MasureCase}, decay)
     target(a) = network_target(post_stall_coefficients(a, first(polar).Re)...)
     converged_cases = filter(converged, polar)
-    low, high = extrema(c -> c.alpha, converged_cases)
+    low, high = argmin(c -> c.alpha, converged_cases), argmax(c -> c.alpha, converged_cases)
     joined = target(alpha)
-    for (anchor, distance) in ((high, mod(alpha - high, 360)), (low, mod(low - alpha, 360)))
-        case = converged_cases[findfirst(c -> c.alpha == anchor, converged_cases)]
-        offset = network_target(case.cl, case.cd, case.cm) .- target(anchor)
+    for (case, distance) in ((high, mod(alpha - high.alpha, 360)),
+        (low, mod(low.alpha - alpha, 360)))
+        offset = network_target(case.cl, case.cd, case.cm) .- target(case.alpha)
         joined .+= offset .* exp(-distance / decay)
     end
     return joined
