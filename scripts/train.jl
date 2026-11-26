@@ -5,7 +5,7 @@ include("masure_data.jl")
 
 using LeadingFoil
 using LeadingFoil: Network, affine, activation, network_input, network_target,
-                   network_output, write_network, sigmoid
+                   network_output, normalised_output, write_network, sigmoid
 using LinearAlgebra, Printf, Random, StableRNGs, Statistics
 
 """
@@ -23,8 +23,10 @@ Base.@kwdef struct TrainingSettings
     final_rate::Float64 = 1e-5
     "decoupled weight decay per step, relative to the learning rate"
     weight_decay::Float64 = 1e-5
-    "transition width of the Huber loss on the coefficient outputs"
+    "transition width of the Huber loss on the normalised coefficient outputs"
     huber_delta::Float64 = 0.05
+    "weights of the `cl`, `ln cd` and `cm` losses"
+    output_weights::Vector{Float64} = [1.0, 3.0, 1.0]
     "weight of the convergence cross-entropy against the coefficient losses"
     confidence_weight::Float64 = 0.05
     seed::Int = 1
@@ -75,15 +77,32 @@ function TrainingData(cases::AbstractVector{MasureCase})
 end
 
 """
-    Network(layer_sizes, rng)
+    Network(hidden, data, rng)
 
-A network with Glorot-uniform weights and zero biases.
+A network with Glorot-uniform weights, zero biases and the `hidden` layer widths,
+normalising inputs and coefficient outputs by the mean and standard deviation of `data`.
 """
-function LeadingFoil.Network(layer_sizes::AbstractVector{<:Integer}, rng::AbstractRNG)
+function LeadingFoil.Network(hidden::AbstractVector{<:Integer}, data::TrainingData,
+        rng::AbstractRNG)
+    layer_sizes = [size(data.inputs, 1); hidden; 4]
     pairs = zip(layer_sizes[1:(end - 1)], layer_sizes[2:end])
     weights = [sqrt(6 / (n_in + n_out)) .* (2 .* rand(rng, n_out, n_in) .- 1)
                for (n_in, n_out) in pairs]
-    return Network(weights, [zeros(n_out) for (_, n_out) in pairs])
+    targets = data.targets[:, data.converged]
+    return Network(weights, [zeros(n_out) for (_, n_out) in pairs],
+        vec(mean(data.inputs; dims = 2)), vec(std(data.inputs; dims = 2)),
+        [vec(mean(targets; dims = 2)); 0.0], [vec(std(targets; dims = 2)); 1.0])
+end
+
+"""
+    normalised(data, network) -> TrainingData
+
+`data` with its inputs and targets normalised as `network` normalises them.
+"""
+function normalised(data::TrainingData, network::Network)
+    inputs = (data.inputs .- network.input_mean) ./ network.input_scale
+    targets = (data.targets .- network.output_mean[1:3]) ./ network.output_scale[1:3]
+    return TrainingData(inputs, targets, data.converged)
 end
 
 huber(x, delta) = abs(x) <= delta ? x^2 / 2 : delta * (abs(x) - delta / 2)
@@ -93,8 +112,8 @@ swish_slope(z) = (s = sigmoid(z); s * (1 + z * (1 - s)))
 """
     loss_and_slope(output, data, columns, settings) -> (loss, d loss / d output)
 
-Huber loss on the coefficient outputs of converged cases plus the weighted cross-entropy
-of the convergence logit, averaged over the batch.
+Weighted Huber loss on the normalised coefficient outputs of converged cases plus the
+weighted cross-entropy of the convergence logit, averaged over the batch.
 """
 function loss_and_slope(output, data::TrainingData, columns, settings::TrainingSettings)
     slope = zero(output)
@@ -104,8 +123,9 @@ function loss_and_slope(output, data::TrainingData, columns, settings::TrainingS
         if data.converged[column]
             for k in 1:3
                 error = output[k, j] - data.targets[k, column]
-                loss += huber(error, settings.huber_delta) / n
-                slope[k, j] = huber_slope(error, settings.huber_delta) / n
+                weight = settings.output_weights[k] / n
+                loss += weight * huber(error, settings.huber_delta)
+                slope[k, j] = weight * huber_slope(error, settings.huber_delta)
             end
         end
         label = data.converged[column]
@@ -120,7 +140,8 @@ end
 """
     gradient!(gradients, network, data, columns, settings) -> loss
 
-Back-propagates the batch loss into `gradients`, a network of the same shape.
+Back-propagates the batch loss of normalised `data` into `gradients`, a network of the
+same shape.
 """
 function gradient!(gradients::Network, network::Network, data::TrainingData, columns,
         settings::TrainingSettings)
@@ -143,14 +164,17 @@ end
 parameters(network::Network) = [network.weights; network.biases]
 
 """
-    train(data, settings) -> Network
+    train(data, settings; every_100_epochs = (epoch, network) -> nothing) -> Network
 
-Trains a network on `data` with AdamW and a cosine learning-rate decay.
+Trains a network on `data` with AdamW and a cosine learning-rate decay, calling
+`every_100_epochs` with the network so far.
 """
-function train(data::TrainingData, settings::TrainingSettings)
+function train(training_data::TrainingData, settings::TrainingSettings;
+        every_100_epochs = (epoch, network) -> nothing)
     rng = StableRNG(settings.seed)
-    network = Network([size(data.inputs, 1); settings.hidden; 4], rng)
-    gradients = Network([size(data.inputs, 1); settings.hidden; 4], rng)
+    network = Network(settings.hidden, training_data, rng)
+    gradients = Network(settings.hidden, training_data, rng)
+    data = normalised(training_data, network)
     first_moments = zero.(parameters(network))
     second_moments = zero.(parameters(network))
     beta1, beta2 = 0.9, 0.999
@@ -175,6 +199,7 @@ function train(data::TrainingData, settings::TrainingSettings)
                                     settings.weight_decay * value)
             end
         end
+        epoch % 100 == 0 && every_100_epochs(epoch, network)
     end
     return network
 end
@@ -190,8 +215,8 @@ function held_out_errors(network::Network, cases::AbstractVector{MasureCase})
     output = network_output(network, data.inputs)
     ok = data.converged
     cl = output[1, ok]
-    cd = exp.(output[2, ok] .- 3)
-    cm = output[3, ok] ./ 5
+    cd = exp.(output[2, ok])
+    cm = output[3, ok]
     truth = cases[ok]
     return (cl = mean(abs, cl .- getfield.(truth, :cl)),
         cd = mean(abs, cd .- getfield.(truth, :cd)),
@@ -235,7 +260,11 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
     split = split_shapes(cases)
     write_cases(joinpath(output_dir, "cases.csv"), cases, split)
     in_set(set) = filter(c -> split[shape_key(c)] == set, cases)
-    seconds = @elapsed network = train(TrainingData(in_set(:train)), settings)
+    validation = in_set(:validation)
+    report(epoch, network) = print_errors("epoch $epoch validation",
+        held_out_errors(network, validation))
+    seconds = @elapsed network = train(TrainingData(in_set(:train)), settings;
+        every_100_epochs = report)
     write_network(joinpath(output_dir, "network.toml"), network)
     @printf("trained %s in %.0f s\n", settings.hidden, seconds)
     for set in (:train, :validation), Re in (1e6, 5e6, 2e7)
