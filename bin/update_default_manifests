@@ -1,0 +1,11 @@
+#!/bin/bash -eu
+# SPDX-FileCopyrightText: 2026 OpenSourceAWE contributors
+# SPDX-License-Identifier: MIT
+# Updates every package and writes the resolved manifest to the tracked default.
+
+cd "$(dirname "$0")/.."
+for _channel in 1.13; do
+    JULIAUP_CHANNEL=$_channel ./bin/install --update
+    _major=$(julia "+${_channel}" -e 'print(VERSION.major, ".", VERSION.minor)')
+    cp "Manifest-v${_major}.toml" "Manifest-v${_major}.toml.default"
+done

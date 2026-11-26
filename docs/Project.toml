@@ -1,0 +1,6 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+LeadingFoil = "3263ae4e-5c43-4144-9fe6-f32cc2ebbc5a"
+
+[sources]
+LeadingFoil = {path = ".."}

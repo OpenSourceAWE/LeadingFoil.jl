@@ -1,0 +1,40 @@
+#!/bin/bash -eu
+# SPDX-FileCopyrightText: 2026 OpenSourceAWE contributors
+# SPDX-License-Identifier: MIT
+# Installs the workspace (package, test, docs, scripts) from the tracked default manifest.
+
+print_usage() {
+    echo "Usage: ./bin/install [-y] [--update] [-h]"
+    echo "  -y, --yes   no questions: use the Julia channel this script names (1.13)"
+    echo "  --update    resolve with Pkg.update() against the live manifest instead of"
+    echo "              installing from Manifest-v<major>.toml.default"
+    echo "  -h, --help  show this help"
+}
+
+_update=false
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -h|--help) print_usage; exit 0 ;;
+        -y|--yes) shift ;;
+        --update) _update=true; shift ;;
+        *) echo "Invalid parameter: $1"; print_usage; exit 1 ;;
+    esac
+done
+
+cd "$(dirname "$0")/.."
+_channel="${JULIAUP_CHANNEL:-1.13}"
+_julia=(julia "+${_channel}" --project=.)
+_major=$("${_julia[@]}" -e 'print(VERSION.major, ".", VERSION.minor)')
+_manifest="Manifest-v${_major}.toml"
+
+if [[ $_update == true ]]; then
+    "${_julia[@]}" -e 'using Pkg; Pkg.update()'
+else
+    if [[ ! -f "${_manifest}.default" ]]; then
+        echo "Error: ${_manifest}.default not found; Julia ${_major} is not tracked."
+        exit 1
+    fi
+    cp "${_manifest}.default" "${_manifest}"
+    "${_julia[@]}" -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
+fi
+echo "Installation complete (Julia ${_major})."

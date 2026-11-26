@@ -1,0 +1,14 @@
+name = "LeadingFoil"
+uuid = "3263ae4e-5c43-4144-9fe6-f32cc2ebbc5a"
+authors = ["OpenSourceAWE contributors"]
+version = "0.1.0"
+
+[deps]
+TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
+
+[compat]
+TOML = "1"
+julia = "1.11"
+
+[workspace]
+projects = ["test", "docs", "scripts"]

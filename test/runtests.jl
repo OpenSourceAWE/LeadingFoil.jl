@@ -1,0 +1,73 @@
+using LeadingFoil
+using LeadingFoil: NETWORK, network_output, read_network, write_network
+using ForwardDiff, Test
+
+const PROFILE = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
+
+central_difference(f, x; h = 1e-5) = (f(x + h) - f(x - h)) / 2h
+
+@testset "LeadingFoil" begin
+    @testset "coefficients are smooth: derivatives match finite differences" begin
+        for alpha in (-8.0, 4.0, 15.0, 21.0, 30.0)
+            cl(a) = coefficients(PROFILE, a, 5e6).cl
+            @test ForwardDiff.derivative(cl, alpha) ≈ central_difference(cl, alpha) rtol = 1e-5
+        end
+        for kappa in (0.06, 0.11, 0.15)
+            cd(k) = coefficients(LEIProfile(0.1, 0.2, k, -2.0, 0.2, 0.65), 6.0, 5e6).cd
+            @test ForwardDiff.derivative(cd, kappa) ≈ central_difference(cd, kappa) rtol = 1e-5
+        end
+    end
+
+    @testset "attached flow: lift rises with angle of attack, drag stays positive" begin
+        polar = [coefficients(PROFILE, alpha, Re) for alpha in -5:1.0:10, Re in (1e6, 2e7)]
+        @test all(diff(getfield.(polar, :cl); dims = 1) .> 0)
+        @test all(getfield.(polar, :cd) .> 0)
+    end
+
+    @testset "confidence is high inside the data and falls outside it" begin
+        @test coefficients(PROFILE, 4.0, 5e6).confidence > 0.9
+        outside = (coefficients(PROFILE, 40.0, 5e6),
+            coefficients(PROFILE, -25.0, 5e6),
+            coefficients(LEIProfile(0.2, 0.2, 0.1, -2.0, 0.2, 0.65), 4.0, 5e6),
+            coefficients(LEIProfile(0.1, 0.2, 0.1, -2.0, 0.2, 0.3), 4.0, 5e6),
+            coefficients(LEIProfile(0.1, 0.2, 0.3, -2.0, 0.2, 0.65), 4.0, 5e6),
+            coefficients(PROFILE, 4.0, 1e5))
+        @test all(point.confidence < 0.01 for point in outside)
+    end
+
+    @testset "far past stall the result is the post-stall model" begin
+        for alpha in (-60.0, 50.0, 85.0)
+            result = coefficients(PROFILE, alpha, 5e6)
+            separated = post_stall_coefficients(alpha, 5e6)
+            @test result.cl ≈ separated.cl
+            @test result.cd ≈ separated.cd
+            @test result.cm ≈ separated.cm
+        end
+    end
+
+    @testset "post-stall model: cl and cm odd, cd even in alpha, drag peaks at 90 deg" begin
+        for alpha in (10.0, 35.0, 70.0)
+            positive, negative = post_stall_coefficients(alpha, 5e6),
+                                 post_stall_coefficients(-alpha, 5e6)
+            @test positive.cl ≈ -negative.cl
+            @test positive.cm ≈ -negative.cm
+            @test positive.cd ≈ negative.cd
+        end
+        drag = [post_stall_coefficients(alpha, 5e6).cd for alpha in 0:5.0:90]
+        @test argmax(drag) == length(drag)
+    end
+
+    @testset "network survives a write and read unchanged" begin
+        file = tempname()
+        write_network(file, NETWORK)
+        stored = read_network(file)
+        @test stored.weights == NETWORK.weights
+        @test stored.biases == NETWORK.biases
+    end
+
+    @testset "a batch of inputs gives the columns of single evaluations" begin
+        inputs = rand(size(NETWORK.weights[1], 2), 5)
+        @test network_output(NETWORK, inputs) ≈
+              reduce(hcat, [network_output(NETWORK, column) for column in eachcol(inputs)])
+    end
+end
