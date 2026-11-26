@@ -1,5 +1,5 @@
 using LeadingFoil
-using LeadingFoil: NETWORK, network_output, read_network, write_network
+using LeadingFoil: NETWORK, network_output, read_network, sigmoid, swish, write_network
 using ForwardDiff, Test
 
 const PROFILE = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
@@ -17,6 +17,12 @@ central_difference(f, x; h = 1e-5) = (f(x + h) - f(x - h)) / 2h
             cd(k) = coefficients(LEIProfile(0.1, 0.2, k, -2.0, 0.2, 0.65), 6.0, 5e6).cd
             @test isapprox(ForwardDiff.derivative(cd, kappa), central_difference(cd, kappa);
                 rtol = 1e-5)
+        end
+    end
+
+    @testset "activations keep finite slopes however large the pre-activation" begin
+        for x in (-800.0, -40.0, 0.0, 40.0, 800.0), f in (sigmoid, swish)
+            @test isfinite(ForwardDiff.derivative(f, x))
         end
     end
 

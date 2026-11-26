@@ -7,13 +7,6 @@ the logit of the probability that the CFD converged.
 network_target(cl, cd, cm) = [cl, log(cd), cm]
 
 """
-    sigmoid(x)
-
-The logistic function, `1 / (1 + exp(-x))`.
-"""
-sigmoid(x) = 1 / (1 + exp(-x))
-
-"""
     coefficients(profile, alpha, Re; network=NETWORK) -> (; cl, cd, cm, confidence)
 
 Lift, drag and quarter-chord pitching moment coefficients (nose up positive) of `profile`
