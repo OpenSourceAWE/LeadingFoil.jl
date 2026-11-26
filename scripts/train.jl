@@ -15,8 +15,8 @@ Network size and optimiser settings of one training run.
 """
 Base.@kwdef struct TrainingSettings
     "widths of the hidden layers"
-    hidden::Vector{Int} = [64, 64, 64]
-    epochs::Int = 400
+    hidden::Vector{Int} = [64, 64, 64, 64]
+    epochs::Int = 1000
     batch_size::Int = 512
     "learning rate at the start, decaying along a cosine to `final_rate`"
     initial_rate::Float64 = 2e-3
