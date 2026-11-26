@@ -1,3 +1,5 @@
+using LinearAlgebra, Statistics
+
 """
     MasureCase
 
@@ -33,6 +35,10 @@ struct MasureCase
     iterations::Int
     "largest y+ on the wall [-]"
     yplus_max::Float64
+    "folder of its results table, holding its `OF_Cp` and `OF_Cf` surface files"
+    folder::String
+    "name of its surface files: Reynolds number and configuration string"
+    name::String
 end
 
 """
@@ -66,7 +72,8 @@ function read_results(file::AbstractString)
         shape = parse_config(columns[2])
         push!(cases, MasureCase(number(1), shape.t, shape.eta, shape.kappa, shape.delta,
             shape.lambda, shape.phi, shape.alpha, number(5), number(3), number(7),
-            number(21), number(22), number(23), parse(Int, columns[24]), number(25)))
+            number(21), number(22), number(23), parse(Int, columns[24]), number(25),
+            dirname(file), "Re$(columns[1])_$(columns[2])"))
     end
     return cases
 end
@@ -84,4 +91,119 @@ function read_masure(root::AbstractString = "/home/agent/data/masure_cfd")
         append!(cases, read_results(joinpath(folder, "CFD_profile_results.dat")))
     end
     return cases
+end
+
+"""
+    SurfaceStations
+
+Where the pressure and skin-friction distributions are sampled: angles around the tube
+[deg], zero at the leading edge and positive over its top, and chordwise positions on each
+face of the canopy [-].
+"""
+struct SurfaceStations
+    tube_angles::Vector{Float64}
+    canopy_x::Vector{Float64}
+end
+
+"""
+    station_count(stations)
+
+Number of stations, each sampled once for the pressure and once for the skin friction.
+"""
+station_count(stations::SurfaceStations) =
+    length(stations.tube_angles) + 2 * length(stations.canopy_x)
+
+"""
+    read_surface(file) -> Matrix
+
+The `x`, `y` and value columns of one `OF_Cp` or `OF_Cf` file, one row per point.
+"""
+read_surface(file::AbstractString) =
+    reduce(vcat, [parse.(Float64, split(line))' for line in eachline(file)
+                  if !startswith(line, '#') && !isempty(strip(line))])
+
+"""
+    on_tube(x, y, t)
+
+Whether the point lies on the tube, a circle of diameter `t` touching the leading edge at
+the origin.
+"""
+on_tube(x, y, t) = abs(hypot(x - t / 2, y) - t / 2) < 0.02t
+
+tube_angle(x, y, t) = atand(y, t / 2 - x)
+
+"""
+    canopy_offsets(x, y; neighbours=20)
+
+Signed distance of each canopy point from a quadratic through its nearest `neighbours`,
+in their principal axes: positive on the upper face, left of the direction from leading
+to trailing edge.
+"""
+function canopy_offsets(x, y; neighbours = 20)
+    points = [x y]
+    return map(eachrow(points)) do point
+        near = partialsortperm(vec(sum(abs2, points .- point'; dims = 2)),
+            1:min(neighbours, length(x)))
+        centred = points[near, :] .- mean(points[near, :]; dims = 1)
+        tangent = eigvecs(Symmetric(centred' * centred))[:, 2]
+        tangent[1] + 2tangent[2] < 0 && (tangent = -tangent)
+        along = centred * tangent
+        across = centred * [-tangent[2], tangent[1]]
+        fit = [ones(length(near)) along along .^ 2] \ across
+        return across[1] - evalpoly(along[1], fit)
+    end
+end
+
+"""
+    interpolate_stations(coordinate, value, stations)
+
+`value` interpolated linearly in `coordinate` at each station, `NaN` outside the points.
+"""
+function interpolate_stations(coordinate, value, stations)
+    order = sortperm(coordinate)
+    coordinate, value = coordinate[order], value[order]
+    return map(stations) do station
+        (isempty(coordinate) || !(coordinate[1] <= station <= coordinate[end])) &&
+            return NaN
+        i = clamp(searchsortedlast(coordinate, station), 1, length(coordinate) - 1)
+        weight = (station - coordinate[i]) / (coordinate[i + 1] - coordinate[i])
+        return isfinite(weight) ? value[i] + weight * (value[i + 1] - value[i]) : value[i]
+    end
+end
+
+"""
+    surface_values(points, t, upper, stations)
+
+One surface file's values at the tube, upper-canopy and lower-canopy stations, in that
+order; `upper` says which points off the tube lie on the upper face.
+"""
+function surface_values(points, t, upper, stations::SurfaceStations)
+    x, y, value = eachcol(points)
+    tube = on_tube.(x, y, t)
+    lower = .!tube .& .!upper
+    return [interpolate_stations(tube_angle.(x[tube], y[tube], t), value[tube],
+                stations.tube_angles)
+            interpolate_stations(x[upper], value[upper], stations.canopy_x)
+            interpolate_stations(x[lower], value[lower], stations.canopy_x)]
+end
+
+"""
+    surface_targets(case, stations) -> Vector
+
+The pressure and then the skin-friction coefficients of `case` at `stations`, all `NaN`
+where the CFD wrote no surface files for it.
+"""
+function surface_targets(case::MasureCase, stations::SurfaceStations)
+    files = [joinpath(case.folder, "OF_$kind", "$(lowercase(kind))_$(case.name).dat")
+             for kind in ("Cp", "Cf")]
+    all(isfile, files) || return fill(NaN, 2 * station_count(stations))
+    pressure, friction = read_surface.(files)
+    points = vcat(pressure, friction)
+    canopy = .!on_tube.(points[:, 1], points[:, 2], case.t)
+    upper = falses(size(points, 1))
+    upper[canopy] = canopy_offsets(points[canopy, 1], points[canopy, 2]) .> 0
+    in_pressure = 1:size(pressure, 1)
+    in_friction = (size(pressure, 1) + 1):size(points, 1)
+    return [surface_values(pressure, case.t, upper[in_pressure], stations)
+            surface_values(friction, case.t, upper[in_friction], stations)]
 end

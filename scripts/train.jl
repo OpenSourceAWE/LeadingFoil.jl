@@ -29,6 +29,10 @@ Base.@kwdef struct TrainingSettings
     output_weights::Vector{Float64} = [1.0, 3.0, 1.0]
     "weight of the convergence cross-entropy against the coefficient losses"
     confidence_weight::Float64 = 0.05
+    "stations of the pressure and skin-friction outputs learned beside the coefficients"
+    stations::Union{SurfaceStations, Nothing} = nothing
+    "weight of all surface outputs together against the coefficient losses"
+    surface_weight::Float64 = 1.0
     seed::Int = 1
 end
 
@@ -59,21 +63,44 @@ end
 """
     TrainingData
 
-Network inputs, coefficient targets and convergence labels, one column or entry per case.
+Network inputs, coefficient targets, convergence labels and surface targets at the
+stations, one column or entry per case; `NaN` marks a missing target.
 """
 struct TrainingData
     inputs::Matrix{Float64}
     targets::Matrix{Float64}
     converged::BitVector
+    surfaces::Matrix{Float64}
 end
 
-function TrainingData(cases::AbstractVector{MasureCase})
+"""
+    TrainingData(cases, stations=nothing)
+
+The training data of `cases`, with surface targets at `stations` unless `nothing`.
+"""
+function TrainingData(cases::AbstractVector{MasureCase}, stations = nothing)
     profile(case) = LEIProfile(case.t, case.eta, case.kappa, case.delta, case.lambda,
         case.phi)
     inputs = reduce(hcat, [network_input(profile(c), c.alpha, c.Re) for c in cases])
     targets = reduce(hcat,
         [converged(c) ? network_target(c.cl, c.cd, c.cm) : fill(NaN, 3) for c in cases])
-    return TrainingData(inputs, targets, converged.(cases))
+    stations === nothing &&
+        return TrainingData(inputs, targets, converged.(cases), zeros(0, length(cases)))
+    surfaces = fill(NaN, 2 * station_count(stations), length(cases))
+    Threads.@threads for i in findall(converged, cases)
+        surfaces[:, i] = surface_targets(cases[i], stations)
+    end
+    return TrainingData(inputs, targets, converged.(cases), surfaces)
+end
+
+"""
+    finite_mean_std(values) -> (mean, std)
+
+Mean and standard deviation of each row of `values` over its finite entries.
+"""
+function finite_mean_std(values::AbstractMatrix)
+    rows = [filter(isfinite, row) for row in eachrow(values)]
+    return mean.(rows), std.(rows)
 end
 
 """
@@ -84,14 +111,15 @@ normalising inputs and coefficient outputs by the mean and standard deviation of
 """
 function LeadingFoil.Network(hidden::AbstractVector{<:Integer}, data::TrainingData,
         rng::AbstractRNG)
-    layer_sizes = [size(data.inputs, 1); hidden; 4]
+    layer_sizes = [size(data.inputs, 1); hidden; 4 + size(data.surfaces, 1)]
     pairs = zip(layer_sizes[1:(end - 1)], layer_sizes[2:end])
     weights = [sqrt(6 / (n_in + n_out)) .* (2 .* rand(rng, n_out, n_in) .- 1)
                for (n_in, n_out) in pairs]
-    targets = data.targets[:, data.converged]
+    target_mean, target_scale = finite_mean_std(data.targets)
+    surface_mean, surface_scale = finite_mean_std(data.surfaces)
     return Network(weights, [zeros(n_out) for (_, n_out) in pairs],
         vec(mean(data.inputs; dims = 2)), vec(std(data.inputs; dims = 2)),
-        [vec(mean(targets; dims = 2)); 0.0], [vec(std(targets; dims = 2)); 1.0])
+        [target_mean; 0.0; surface_mean], [target_scale; 1.0; surface_scale])
 end
 
 """
@@ -102,7 +130,8 @@ end
 function normalised(data::TrainingData, network::Network)
     inputs = (data.inputs .- network.input_mean) ./ network.input_scale
     targets = (data.targets .- network.output_mean[1:3]) ./ network.output_scale[1:3]
-    return TrainingData(inputs, targets, data.converged)
+    surfaces = (data.surfaces .- network.output_mean[5:end]) ./ network.output_scale[5:end]
+    return TrainingData(inputs, targets, data.converged, surfaces)
 end
 
 huber(x, delta) = abs(x) <= delta ? x^2 / 2 : delta * (abs(x) - delta / 2)
@@ -112,8 +141,8 @@ swish_slope(z) = (s = sigmoid(z); s * (1 + z * (1 - s)))
 """
     loss_and_slope(output, data, columns, settings) -> (loss, d loss / d output)
 
-Weighted Huber loss on the normalised coefficient outputs of converged cases plus the
-weighted cross-entropy of the convergence logit, averaged over the batch.
+Weighted Huber loss on the normalised coefficient and surface outputs of converged cases
+plus the weighted cross-entropy of the convergence logit, averaged over the batch.
 """
 function loss_and_slope(output, data::TrainingData, columns, settings::TrainingSettings)
     slope = zero(output)
@@ -127,6 +156,14 @@ function loss_and_slope(output, data::TrainingData, columns, settings::TrainingS
                 loss += weight * huber(error, settings.huber_delta)
                 slope[k, j] = weight * huber_slope(error, settings.huber_delta)
             end
+        end
+        n_surface = size(data.surfaces, 1)
+        for k in 1:n_surface
+            error = output[4 + k, j] - data.surfaces[k, column]
+            isfinite(error) || continue
+            weight = settings.surface_weight / (n_surface * n)
+            loss += weight * huber(error, settings.huber_delta)
+            slope[4 + k, j] = weight * huber_slope(error, settings.huber_delta)
         end
         label = data.converged[column]
         logit = output[4, j]
@@ -159,6 +196,18 @@ function gradient!(gradients::Network, network::Network, data::TrainingData, col
         slope = network.weights[i]' * slope
     end
     return loss
+end
+
+"""
+    coefficient_network(network) -> Network
+
+`network` without its surface outputs: the coefficients and the convergence logit.
+"""
+function coefficient_network(network::Network)
+    kept = 1:4
+    return Network([network.weights[1:(end - 1)]; [network.weights[end][kept, :]]],
+        [network.biases[1:(end - 1)]; [network.biases[end][kept]]], network.input_mean,
+        network.input_scale, network.output_mean[kept], network.output_scale[kept])
 end
 
 parameters(network::Network) = [network.weights; network.biases]
@@ -265,7 +314,7 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
         held_out_errors(network, validation))
     seconds = @elapsed network = train(TrainingData(in_set(:train)), settings;
         every_100_epochs = report)
-    write_network(joinpath(output_dir, "network.toml"), network)
+    write_network(joinpath(output_dir, "network.toml"), coefficient_network(network))
     @printf("trained %s in %.0f s\n", settings.hidden, seconds)
     for set in (:train, :validation), Re in (1e6, 5e6, 2e7)
         cases_at_Re = filter(c -> c.Re == Re, in_set(set))
