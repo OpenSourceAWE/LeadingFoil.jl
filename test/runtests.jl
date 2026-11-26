@@ -10,11 +10,13 @@ central_difference(f, x; h = 1e-5) = (f(x + h) - f(x - h)) / 2h
     @testset "coefficients are smooth: derivatives match finite differences" begin
         for alpha in (-8.0, 4.0, 15.0, 21.0, 30.0)
             cl(a) = coefficients(PROFILE, a, 5e6).cl
-            @test ForwardDiff.derivative(cl, alpha) ≈ central_difference(cl, alpha) rtol = 1e-5
+            @test isapprox(ForwardDiff.derivative(cl, alpha), central_difference(cl, alpha);
+                rtol = 1e-5)
         end
         for kappa in (0.06, 0.11, 0.15)
             cd(k) = coefficients(LEIProfile(0.1, 0.2, k, -2.0, 0.2, 0.65), 6.0, 5e6).cd
-            @test ForwardDiff.derivative(cd, kappa) ≈ central_difference(cd, kappa) rtol = 1e-5
+            @test isapprox(ForwardDiff.derivative(cd, kappa), central_difference(cd, kappa);
+                rtol = 1e-5)
         end
     end
 

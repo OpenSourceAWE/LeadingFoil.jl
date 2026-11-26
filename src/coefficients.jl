@@ -14,12 +14,13 @@ The logistic function, `1 / (1 + exp(-x))`.
 sigmoid(x) = 1 / (1 + exp(-x))
 
 """
-    coefficients(profile, alpha, Re; network=LeadingFoil.NETWORK) -> (; cl, cd, cm, confidence)
+    coefficients(profile, alpha, Re; network=NETWORK) -> (; cl, cd, cm, confidence)
 
 Lift, drag and quarter-chord pitching moment coefficients (nose up positive) of `profile`
 at angle of attack `alpha` [deg] and Reynolds number `Re`, with the `confidence` in [0, 1]:
-the predicted probability that the CFD converged there, decaying outside the trained data. Past the trained angles of attack the
-result blends smoothly into [`post_stall_coefficients`](@ref).
+the predicted probability that the CFD converged there, decaying outside the trained data.
+Past the trained angles of attack the result blends smoothly into
+[`post_stall_coefficients`](@ref).
 """
 function coefficients(profile::LEIProfile, alpha, Re; network::Network = NETWORK)
     output = network_output(network, network_input(profile, alpha, Re))

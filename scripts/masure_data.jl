@@ -78,7 +78,8 @@ Every case of every Reynolds number and tube diameter under `root`.
 """
 function read_masure(root::AbstractString = "/home/agent/data/masure_cfd")
     cases = MasureCase[]
-    for re_folder in sort(readdir(root; join = true)), folder in readdir(re_folder; join = true)
+    for re_folder in sort(readdir(root; join = true)),
+        folder in readdir(re_folder; join = true)
         startswith(basename(folder), "OF_Results") || continue
         append!(cases, read_results(joinpath(folder, "CFD_profile_results.dat")))
     end

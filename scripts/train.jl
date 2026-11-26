@@ -41,9 +41,10 @@ converged(case::MasureCase) = case.iterations < 5001 && case.cd > 0
 shape_key(case::MasureCase) = (case.t, case.eta, case.kappa, case.delta, case.lambda)
 
 """
-    split_shapes(cases; test=0.15, validation=0.1, seed=42) -> Dict(shape => :train|:validation|:test)
+    split_shapes(cases; test=0.15, validation=0.1, seed=42) -> Dict(shape => set)
 
-Assigns each profile shape, with all its angles of attack and Reynolds numbers, to one set.
+Assigns each profile shape, with all its angles of attack and Reynolds numbers, to one set:
+`:train`, `:validation` or `:test`.
 """
 function split_shapes(cases; test = 0.15, validation = 0.1, seed = 42)
     shapes = shuffle(StableRNG(seed), sort(unique(shape_key.(cases))))
@@ -169,7 +170,8 @@ function train(data::TrainingData, settings::TrainingSettings)
                 first_moments, second_moments)
                 @. m = beta1 * m + (1 - beta1) * slope
                 @. v = beta2 * v + (1 - beta2) * slope^2
-                @. value -= rate * ((m / (1 - beta1^step)) / (sqrt(v / (1 - beta2^step)) + 1e-8) +
+                @. value -= rate * ((m / (1 - beta1^step)) /
+                                    (sqrt(v / (1 - beta2^step)) + 1e-8) +
                                     settings.weight_decay * value)
             end
         end
@@ -203,7 +205,8 @@ end
 
 Every case except the flat profiles the generator substitutes when `kappa < t/2`.
 """
-training_cases(root = "/home/agent/data/masure_cfd") = filter(c -> c.phi > 0, read_masure(root))
+training_cases(root = "/home/agent/data/masure_cfd") =
+    filter(c -> c.phi > 0, read_masure(root))
 
 """
     write_cases(file, cases, split)
@@ -225,7 +228,8 @@ function print_errors(label, errors)
         label, errors.cl, errors.cd, errors.log_cd, errors.cm, errors.convergence, errors.n)
 end
 
-function main(output_dir = joinpath(@__DIR__, "..", "output"); settings = TrainingSettings())
+function main(output_dir = joinpath(@__DIR__, "..", "output");
+        settings = TrainingSettings())
     mkpath(output_dir)
     cases = training_cases()
     split = split_shapes(cases)
@@ -235,7 +239,8 @@ function main(output_dir = joinpath(@__DIR__, "..", "output"); settings = Traini
     write_network(joinpath(output_dir, "network.toml"), network)
     @printf("trained %s in %.0f s\n", settings.hidden, seconds)
     for set in (:train, :validation), Re in (1e6, 5e6, 2e7)
-        print_errors("$set Re=$Re", held_out_errors(network, filter(c -> c.Re == Re, in_set(set))))
+        cases_at_Re = filter(c -> c.Re == Re, in_set(set))
+        print_errors("$set Re=$Re", held_out_errors(network, cases_at_Re))
     end
     return network
 end

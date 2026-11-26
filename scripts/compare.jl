@@ -30,8 +30,8 @@ function sweeps(run_dir)
     shape = profile_of(first(filter(row -> number(row, "kappa") == 0.1 &&
                                          number(row, "t") == 0.1, test)))
     polar = [(shape, alpha) for alpha in -20:0.25:40]
-    camber = [(LEIProfile(shape.t, shape.eta, kappa, shape.delta, shape.lambda, shape.phi), 6.0)
-              for kappa in 0.05:0.001:0.16]
+    camber = [(LEIProfile(shape.t, shape.eta, kappa, shape.delta, shape.lambda, shape.phi),
+               6.0) for kappa in 0.05:0.001:0.16]
     return polar, camber
 end
 
@@ -76,7 +76,8 @@ function report(run_dir)
     trees = read_csv(joinpath(run_dir, "extra_trees_query.csv"))
     cases = read_csv(joinpath(run_dir, "cases.csv"))
     polar, camber = sweeps(run_dir)
-    plot_polar(joinpath(run_dir, "polar.png"), polar, trees[1:length(polar)], cases, network)
+    plot_polar(joinpath(run_dir, "polar.png"), polar, trees[1:length(polar)], cases,
+        network)
     plot_camber(joinpath(run_dir, "camber.png"), camber, trees[(length(polar) + 1):end],
         cases, network)
 end
@@ -84,12 +85,20 @@ end
 same_shape(row, shape) = all(number(row, String(f)) == getfield(shape, f)
                              for f in (:t, :eta, :kappa, :delta, :lambda))
 
+"""
+    legend_below!(figure)
+
+One horizontal legend under the panels of `figure`, for the series of its first panel.
+"""
+legend_below!(figure) = Legend(figure[2, :], contents(figure[1, 1])[1];
+    orientation = :horizontal, framevisible = false)
+
 function plot_polar(file, polar, trees, cases, network)
     shape = first(polar)[1]
     alpha = last.(polar)
     net = [coefficients(shape, a, PLOT_RE; network) for a in alpha]
     cfd = filter(row -> number(row, "Re") == PLOT_RE && same_shape(row, shape), cases)
-    figure = Figure(size = (1100, 330))
+    figure = Figure(size = (1100, 370))
     for (i, key) in enumerate(("cl", "cd", "cm"))
         axis = Axis(figure[1, i]; xlabel = "alpha [deg]", ylabel = key)
         lines!(axis, alpha, number.(trees, key * "_trees"); label = "Extra-Trees")
@@ -99,13 +108,14 @@ function plot_polar(file, polar, trees, cases, network)
             scatter!(axis, number.(points, "alpha"), number.(points, key);
                 color = :black, marker, label = ok == "1" ? "CFD" : "CFD, not converged")
         end
-        i == 1 && axislegend(axis; position = :rb, framevisible = false)
     end
     axis = Axis(figure[1, 4]; xlabel = "alpha [deg]", ylabel = "confidence")
     lines!(axis, alpha, getfield.(net, :confidence); color = Makie.wong_colors()[2])
     ylims!(axis, 0, 1.05)
-    Label(figure[0, :], @sprintf("held-out shape t=%g eta=%g kappa=%g delta=%g lambda=%g, Re=%.0e",
-        shape.t, shape.eta, shape.kappa, shape.delta, shape.lambda, PLOT_RE))
+    legend_below!(figure)
+    Label(figure[0, :],
+        @sprintf("held-out shape t=%g eta=%g kappa=%g delta=%g lambda=%g, Re=%.0e", shape.t,
+            shape.eta, shape.kappa, shape.delta, shape.lambda, PLOT_RE))
     save(file, figure)
 end
 
@@ -117,19 +127,21 @@ function plot_camber(file, camber, trees, cases, network)
                         row["converged"] == "1" &&
                         all(number(row, String(f)) == getfield(shape, f)
                             for f in (:t, :eta, :delta, :lambda)), cases)
-    figure = Figure(size = (1100, 330))
+    figure = Figure(size = (1100, 370))
     for (i, key) in enumerate(("cl", "cd", "cm"))
         axis = Axis(figure[1, i]; xlabel = "kappa [-]", ylabel = key)
         lines!(axis, kappa, number.(trees, key * "_trees"); label = "Extra-Trees")
         lines!(axis, kappa, getfield.(net, Symbol(key)); label = "LeadingFoil")
-        scatter!(axis, number.(cfd, "kappa"), number.(cfd, key); color = :black, label = "CFD")
-        i == 1 && axislegend(axis; position = :rb, framevisible = false)
+        scatter!(axis, number.(cfd, "kappa"), number.(cfd, key); color = :black,
+            label = "CFD")
     end
     axis = Axis(figure[1, 4]; xlabel = "kappa [-]", ylabel = "confidence")
     lines!(axis, kappa, getfield.(net, :confidence); color = Makie.wong_colors()[2])
     ylims!(axis, 0, 1.05)
-    Label(figure[0, :], @sprintf("camber sweep t=%g eta=%g delta=%g lambda=%g, alpha=%g deg, Re=%.0e",
-        shape.t, shape.eta, shape.delta, shape.lambda, alpha, PLOT_RE))
+    legend_below!(figure)
+    Label(figure[0, :],
+        @sprintf("camber sweep t=%g eta=%g delta=%g lambda=%g, alpha=%g deg, Re=%.0e",
+            shape.t, shape.eta, shape.delta, shape.lambda, alpha, PLOT_RE))
     save(file, figure)
 end
 

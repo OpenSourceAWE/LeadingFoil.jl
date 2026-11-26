@@ -25,7 +25,8 @@ function print_inventory(cases)
         println("- `", field, "`: ", short(values_of(cases, field)))
     end
     keys = [(c.Re, c.t, c.eta, c.kappa, c.delta, c.lambda, c.phi, c.alpha) for c in cases]
-    println("- duplicate rows (same Re, shape and alpha): ", length(keys) - length(unique(keys)))
+    println("- duplicate rows (same Re, shape and alpha): ",
+        length(keys) - length(unique(keys)))
     println("- non-finite coefficients: ",
         count(c -> !all(isfinite, (c.cl, c.cd, c.cm)), cases))
     println()
@@ -44,7 +45,8 @@ function print_convergence(cases)
     end
     println()
     iterations = getfield.(cases, :iterations)
-    println("- iterations: ", short(quantile_points(iterations)), " (min, 10, 50, 90 %, max)")
+    println("- iterations: ", short(quantile_points(iterations)),
+        " (min, 10, 50, 90 %, max)")
     println("- most common iteration count: ", mode_of(iterations))
     yplus = getfield.(cases, :yplus_max)
     println("- y+ max: ", short(quantile_points(yplus)), " (min, 10, 50, 90 %, max)")
