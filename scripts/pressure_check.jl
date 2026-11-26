@@ -96,8 +96,8 @@ end
 
 function print_gap(label, a, b)
     gap(key) = abs.(getfield.(a, key) .- getfield.(b, key))
-    @printf("| %s | %.4f / %.4f | %.4f / %.4f |\n", label, mean(gap(:cl)),
-        quantile(gap(:cl), 0.9), mean(gap(:cm)), quantile(gap(:cm), 0.9))
+    @printf("| %s | %.4f / %.4f / %.4f | %.4f / %.4f / %.4f |\n", label,
+        quantile(gap(:cl), [0.5, 0.9, 0.99])..., quantile(gap(:cm), [0.5, 0.9, 0.99])...)
 end
 
 """
@@ -112,15 +112,17 @@ function plot_distributions(file, network, cases)
         points = surface_points(case)
         x, y, cp = eachcol(points)
         tube, upper, lower = surface_parts(points, case.t)
-        title = @sprintf(
+        Label(figure[row, 1:3, Top()], @sprintf(
             "held-out t=%g eta=%g kappa=%g delta=%g lambda=%g, alpha=%g, Re=%.0e",
-            case.t, case.eta, case.kappa, case.delta, case.lambda, case.alpha, case.Re)
+            case.t, case.eta, case.kappa, case.delta, case.lambda, case.alpha, case.Re);
+            font = :bold, padding = (0, 0, 8, 0))
         tube_axis = Axis(figure[row, 1]; xlabel = "tube angle [deg]", ylabel = "Cp",
-            yreversed = true, title, titlesize = 12)
+            yreversed = true)
         lines!(tube_axis, TUBE_ANGLES, net.tube; color = :black, label = "LeadingFoil")
         scatter!(tube_axis, unwrapped_tube_angles(x[tube], y[tube], case.t), cp[tube];
             color = :black, marker = :circle, label = "CFD")
-        canopy_axis = Axis(figure[row, 2]; xlabel = "x/c", ylabel = "Cp", yreversed = true)
+        canopy_axis = Axis(figure[row, 2]; xlabel = "x/c",
+            ylabel = "Cp, upper face red, lower blue", yreversed = true)
         for (face, values, colour) in ((upper, net.upper, :red), (lower, net.lower, :blue))
             lines!(canopy_axis, CANOPY_X, values; color = colour)
             scatter!(canopy_axis, x[face], cp[face]; color = colour)
@@ -144,7 +146,7 @@ function check(network_file = LeadingFoil.WEIGHTS_FILE,
                            isfile(joinpath(c.folder, "OF_Cp", "cp_$(c.name).dat")), cases)
     rows = integration_gaps(network, test)
     println("held-out converged cases with pressure: $(length(rows))")
-    println("| integrated pressure against | cl mean / 90% | cm mean / 90% |")
+    println("| integrated pressure against | cl 50% / 90% / 99% | cm 50% / 90% / 99% |")
     println("|---|---|---|")
     print_gap("network's own coefficients", getfield.(rows, :net_pressure),
         getfield.(rows, :net))
