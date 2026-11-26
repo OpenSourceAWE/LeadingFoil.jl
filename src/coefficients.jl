@@ -19,19 +19,16 @@ sigmoid(x) = 1 / (1 + exp(-x))
 Lift, drag and quarter-chord pitching moment coefficients (nose up positive) of `profile`
 at angle of attack `alpha` [deg] and Reynolds number `Re`, with the `confidence` in [0, 1]:
 the predicted probability that the CFD converged there, decaying outside the trained data.
-Past the trained angles of attack the network is held at the nearest trained angle, and the
-result is [`post_stall_coefficients`](@ref) plus its difference from the network there,
-fading as `cos²(alpha)` to none at 90°.
+Past the trained angles of attack the result blends smoothly into
+[`post_stall_coefficients`](@ref).
 """
 function coefficients(profile::LEIProfile, alpha, Re; network::Network = NETWORK)
-    trained = clamp(alpha, TRAINED_RANGE.alpha.low, TRAINED_RANGE.alpha.high)
-    output = network_output(network, network_input(profile, trained, Re))
+    output = network_output(network, network_input(profile, alpha, Re))
     separated = post_stall_coefficients(alpha, Re)
-    separated_edge = post_stall_coefficients(trained, Re)
-    join = (max(cosd(alpha), zero(alpha)) / cosd(trained))^2
-    cl = separated.cl + (output[1] - separated_edge.cl) * join
-    cd = separated.cd * exp((output[2] - log(separated_edge.cd)) * join)
-    cm = separated.cm + (output[3] - separated_edge.cm) * join
+    attached = exp(-alpha_excess(alpha))
+    cl = attached * output[1] + (1 - attached) * separated.cl
+    cd = exp(attached * output[2] + (1 - attached) * log(separated.cd))
+    cm = attached * output[3] + (1 - attached) * separated.cm
     confidence = sigmoid(output[4]) * exp(-alpha_excess(alpha) - shape_excess(profile, Re))
     return (; cl, cd, cm, confidence)
 end
