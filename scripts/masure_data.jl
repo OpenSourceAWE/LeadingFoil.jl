@@ -1,4 +1,4 @@
-using LinearAlgebra, Statistics
+using LeadingFoil, Statistics
 
 """
     MasureCase
@@ -94,29 +94,10 @@ function read_masure(root::AbstractString = "/home/agent/data/masure_cfd")
 end
 
 """
-    SurfaceStations
-
-Where the pressure and skin-friction distributions are sampled: angles around the tube
-[deg], zero at the leading edge and positive over its top, and chordwise positions on each
-face of the canopy [-].
-"""
-struct SurfaceStations
-    tube_angles::Vector{Float64}
-    canopy_x::Vector{Float64}
-end
-
-"""
-    station_count(stations)
-
-Number of stations, each sampled once for the pressure and once for the skin friction.
-"""
-station_count(stations::SurfaceStations) =
-    length(stations.tube_angles) + 2 * length(stations.canopy_x)
-
-"""
     read_surface(file) -> Matrix
 
-The `x`, `y` and value columns of one `OF_Cp` or `OF_Cf` file, one row per point.
+The `x`, `y` and value columns of one `OF_Cp` or `OF_Cf` file, one row per point, in the
+order the points follow the profile's contour.
 """
 read_surface(file::AbstractString) =
     reduce(vcat, [parse.(Float64, split(line))' for line in eachline(file)
@@ -130,80 +111,89 @@ the origin.
 """
 on_tube(x, y, t) = abs(hypot(x - t / 2, y) - t / 2) < 0.02t
 
-tube_angle(x, y, t) = atand(y, t / 2 - x)
-
 """
-    canopy_offsets(x, y; neighbours=20)
+    unwrapped_tube_angles(x, y, t)
 
-Signed distance of each canopy point from a quadratic through its nearest `neighbours`,
-in their principal axes: positive on the upper face, left of the direction from leading
-to trailing edge.
+Angles [deg] around the tube of points that follow its contour, zero at the leading edge
+and positive over its top, continuing past -180 round its rear.
 """
-function canopy_offsets(x, y; neighbours = 20)
-    points = [x y]
-    return map(eachrow(points)) do point
-        near = partialsortperm(vec(sum(abs2, points .- point'; dims = 2)),
-            1:min(neighbours, length(x)))
-        centred = points[near, :] .- mean(points[near, :]; dims = 1)
-        tangent = eigvecs(Symmetric(centred' * centred))[:, 2]
-        tangent[1] + 2tangent[2] < 0 && (tangent = -tangent)
-        along = centred * tangent
-        across = centred * [-tangent[2], tangent[1]]
-        fit = [ones(length(near)) along along .^ 2] \ across
-        return across[1] - evalpoly(along[1], fit)
+function unwrapped_tube_angles(x, y, t)
+    angles = atand.(y, t / 2 .- x)
+    for i in 2:length(angles)
+        angles[i] -= 360 * round((angles[i] - angles[i - 1]) / 360)
     end
+    return angles .- 360 * round(angles[argmin(x)] / 360)
+end
+
+"""
+    longest_cyclic_run(mask) -> Vector{Int}
+
+Indices of the longest run of `true` in `mask`, read as a ring.
+"""
+function longest_cyclic_run(mask::AbstractVector{Bool})
+    n = length(mask)
+    start = findfirst(!, mask)
+    start === nothing && return collect(1:n)
+    best_end, best_length, run_length = start, 0, 0
+    for k in 1:n
+        i = mod1(start + k, n)
+        run_length = mask[i] ? run_length + 1 : 0
+        run_length > best_length && ((best_end, best_length) = (i, run_length))
+    end
+    return [mod1(best_end - k, n) for k in (best_length - 1):-1:0]
+end
+
+"""
+    surface_parts(points, t) -> (tube, upper, lower)
+
+Indices of the contour-ordered `points` on the tube and on the upper and lower canopy
+faces, the faces each from the tube to the trailing edge.
+"""
+function surface_parts(points::AbstractMatrix, t)
+    x, y = points[:, 1], points[:, 2]
+    tube = longest_cyclic_run(on_tube.(x, y, t))
+    canopy = [mod1(tube[end] + k, length(x)) for k in 1:(length(x) - length(tube))]
+    trailing_edge = argmax(x[canopy])
+    leaving, returning = canopy[1:trailing_edge], reverse(canopy[trailing_edge:end])
+    angles = unwrapped_tube_angles(x[tube], y[tube], t)
+    return angles[end] > angles[1] ? (tube, leaving, returning) :
+           (tube, returning, leaving)
 end
 
 """
     interpolate_stations(coordinate, value, stations)
 
-`value` interpolated linearly in `coordinate` at each station, `NaN` outside the points.
+`value` interpolated linearly in `coordinate` at each station and held at the end values
+beyond the points; `NaN` without points.
 """
 function interpolate_stations(coordinate, value, stations)
+    isempty(coordinate) && return fill(NaN, length(stations))
     order = sortperm(coordinate)
     coordinate, value = coordinate[order], value[order]
     return map(stations) do station
-        (isempty(coordinate) || !(coordinate[1] <= station <= coordinate[end])) &&
-            return NaN
-        i = clamp(searchsortedlast(coordinate, station), 1, length(coordinate) - 1)
+        station <= coordinate[1] && return value[1]
+        station >= coordinate[end] && return value[end]
+        i = searchsortedlast(coordinate, station)
         weight = (station - coordinate[i]) / (coordinate[i + 1] - coordinate[i])
         return isfinite(weight) ? value[i] + weight * (value[i + 1] - value[i]) : value[i]
     end
 end
 
 """
-    surface_values(points, t, upper, stations)
+    pressure_targets(case) -> Vector
 
-One surface file's values at the tube, upper-canopy and lower-canopy stations, in that
-order; `upper` says which points off the tube lie on the upper face.
+The pressure coefficients of `case` at `LeadingFoil.TUBE_ANGLES` and at
+`LeadingFoil.CANOPY_X` on the upper and then the lower canopy face, all `NaN` where the
+CFD wrote no pressure file for it.
 """
-function surface_values(points, t, upper, stations::SurfaceStations)
-    x, y, value = eachcol(points)
-    tube = on_tube.(x, y, t)
-    lower = .!tube .& .!upper
-    return [interpolate_stations(tube_angle.(x[tube], y[tube], t), value[tube],
-                stations.tube_angles)
-            interpolate_stations(x[upper], value[upper], stations.canopy_x)
-            interpolate_stations(x[lower], value[lower], stations.canopy_x)]
-end
-
-"""
-    surface_targets(case, stations) -> Vector
-
-The pressure and then the skin-friction coefficients of `case` at `stations`, all `NaN`
-where the CFD wrote no surface files for it.
-"""
-function surface_targets(case::MasureCase, stations::SurfaceStations)
-    files = [joinpath(case.folder, "OF_$kind", "$(lowercase(kind))_$(case.name).dat")
-             for kind in ("Cp", "Cf")]
-    all(isfile, files) || return fill(NaN, 2 * station_count(stations))
-    pressure, friction = read_surface.(files)
-    points = vcat(pressure, friction)
-    canopy = .!on_tube.(points[:, 1], points[:, 2], case.t)
-    upper = falses(size(points, 1))
-    upper[canopy] = canopy_offsets(points[canopy, 1], points[canopy, 2]) .> 0
-    in_pressure = 1:size(pressure, 1)
-    in_friction = (size(pressure, 1) + 1):size(points, 1)
-    return [surface_values(pressure, case.t, upper[in_pressure], stations)
-            surface_values(friction, case.t, upper[in_friction], stations)]
+function pressure_targets(case::MasureCase)
+    file = joinpath(case.folder, "OF_Cp", "cp_$(case.name).dat")
+    isfile(file) || return fill(NaN, LeadingFoil.PRESSURE_OUTPUTS)
+    points = read_surface(file)
+    x, y, cp = eachcol(points)
+    tube, upper, lower = surface_parts(points, case.t)
+    return [interpolate_stations(unwrapped_tube_angles(x[tube], y[tube], case.t), cp[tube],
+                LeadingFoil.TUBE_ANGLES)
+            interpolate_stations(x[upper], cp[upper], LeadingFoil.CANOPY_X)
+            interpolate_stations(x[lower], cp[lower], LeadingFoil.CANOPY_X)]
 end

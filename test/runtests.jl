@@ -59,6 +59,29 @@ central_difference(f, x; h = 1e-5) = (f(x + h) - f(x - h)) / 2h
         @test argmax(drag) == length(drag)
     end
 
+    @testset "pressure is smooth: derivatives match finite differences" begin
+        for alpha in (-4.0, 8.0, 18.0)
+            load(a) = pressure_distribution(PROFILE, a, 5e6).load[12]
+            @test isapprox(ForwardDiff.derivative(load, alpha),
+                central_difference(load, alpha); rtol = 1e-5)
+        end
+    end
+
+    @testset "attached flow: the load across the canopy grows with angle of attack" begin
+        for Re in (1e6, 2e7)
+            total_load = [sum(pressure_distribution(PROFILE, alpha, Re).load)
+                          for alpha in -5:1.0:10]
+            @test all(diff(total_load) .> 0)
+        end
+    end
+
+    @testset "the stagnation point moves under the tube as angle of attack grows" begin
+        stagnation(alpha) = TUBE_ANGLES[argmax(pressure_distribution(PROFILE, alpha,
+            5e6).tube)]
+        @test -30 <= stagnation(0.0) <= 30
+        @test stagnation(12.0) < stagnation(0.0)
+    end
+
     @testset "network survives a write and read unchanged" begin
         file = tempname()
         write_network(file, NETWORK)
