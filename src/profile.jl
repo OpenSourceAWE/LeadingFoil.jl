@@ -43,12 +43,12 @@ const TRAINED_RANGE = (
 """
     network_input(profile, alpha, Re)
 
-Network input for one operating point: the shape parameters, `sind(2alpha)`,
-`sind(alpha)^2`, `cosd(alpha)` and `log(Re)`, with `alpha` in degrees.
+Network input for one operating point: the shape parameters, `sind(alpha)`,
+`cosd(alpha)`, `sind(2alpha)` and `log(Re)`, with `alpha` in degrees.
 """
 function network_input(profile::LEIProfile, alpha, Re)
     return [profile.t, profile.eta, profile.kappa, profile.delta, profile.lambda,
-        sind(2alpha), sind(alpha)^2, cosd(alpha), log(Re)]
+        sind(alpha), cosd(alpha), sind(2alpha), log(Re)]
 end
 
 """
