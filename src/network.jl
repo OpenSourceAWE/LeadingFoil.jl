@@ -20,11 +20,18 @@ struct Network{T <: AbstractFloat}
 end
 
 """
+    sigmoid(x)
+
+The logistic function, `1 / (1 + exp(-x))`, with finite derivatives for every finite `x`.
+"""
+sigmoid(x) = x >= 0 ? 1 / (1 + exp(-x)) : exp(x) / (1 + exp(x))
+
+"""
     swish(x)
 
 `x * sigmoid(x)`, the activation between layers.
 """
-swish(x) = x / (1 + exp(-x))
+swish(x) = x * sigmoid(x)
 
 """
     affine(network, i, input)

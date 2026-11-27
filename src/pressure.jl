@@ -30,7 +30,8 @@ Pressure coefficients of `profile` at angle of attack `alpha` [deg] and Reynolds
 `Re`: on the tube at [`TUBE_ANGLES`](@ref), on the upper and lower canopy faces at
 [`CANOPY_X`](@ref), and the `load` across the canopy, lower minus upper face, positive
 pushing it up. A station beyond where the surface ends for this shape holds the value at
-that end. `confidence` is that of [`coefficients`](@ref); no post-stall model is blended in.
+that end. `confidence` is that of [`coefficients`](@ref); past the CFD's angles of attack
+the pressure was not trained.
 """
 function pressure_distribution(profile::LEIProfile, alpha, Re; network::Network = NETWORK)
     output = network_output(network, network_input(profile, alpha, Re))

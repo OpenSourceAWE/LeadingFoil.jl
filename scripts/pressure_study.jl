@@ -36,8 +36,9 @@ function study(output_dir = joinpath(@__DIR__, "..", "output", "pressure_study")
     log = open(joinpath(output_dir, "log.txt"), "w")
     log_lock = ReentrantLock()
     say(line) = lock(() -> (println(log, line); flush(log)), log_lock)
-    data = Dict(false => TrainingData(train_cases),
-        true => TrainingData(train_cases; pressure = true))
+    data = Dict(pressure => vcat(TrainingData(train_cases; pressure),
+        post_stall_data(train_cases, TrainingSettings(; pressure), StableRNG(1)))
+                for pressure in (false, true))
     test_pressure = TrainingData(test; pressure = true)
     seconds = Dict(pressure => epoch_seconds(data[pressure], TrainingSettings(; pressure))
                    for pressure in (false, true, false))
