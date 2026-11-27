@@ -1,5 +1,5 @@
 using LeadingFoil
-using LeadingFoil: NETWORK, network_output, read_network, write_network
+using LeadingFoil: NETWORK, network_output, read_network, sigmoid, swish, write_network
 using ForwardDiff, Test
 
 const PROFILE = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
@@ -20,6 +20,12 @@ central_difference(f, x; h = 1e-5) = (f(x + h) - f(x - h)) / 2h
         end
     end
 
+    @testset "activations keep finite slopes however large the pre-activation" begin
+        for x in (-800.0, -40.0, 0.0, 40.0, 800.0), f in (sigmoid, swish)
+            @test isfinite(ForwardDiff.derivative(f, x))
+        end
+    end
+
     @testset "attached flow: lift rises with angle of attack, drag stays positive" begin
         polar = [coefficients(PROFILE, alpha, Re) for alpha in -5:1.0:10, Re in (1e6, 2e7)]
         @test all(diff(getfield.(polar, :cl); dims = 1) .> 0)
@@ -37,13 +43,13 @@ central_difference(f, x; h = 1e-5) = (f(x + h) - f(x - h)) / 2h
         @test all(point.confidence < 0.01 for point in outside)
     end
 
-    @testset "far past stall the result is the post-stall model" begin
-        for alpha in (-60.0, 50.0, 85.0)
-            result = coefficients(PROFILE, alpha, 5e6)
-            separated = post_stall_coefficients(alpha, 5e6)
-            @test result.cl ≈ separated.cl
-            @test result.cd ≈ separated.cd
-            @test result.cm ≈ separated.cm
+    @testset "far past stall the network follows the post-stall model" begin
+        for alpha in (-150.0, -60.0, 50.0, 85.0, 120.0, 175.0), Re in (1e6, 2e7)
+            result = coefficients(PROFILE, alpha, Re)
+            separated = post_stall_coefficients(alpha, Re)
+            @test result.cl ≈ separated.cl atol = 0.03
+            @test result.cd ≈ separated.cd rtol = 0.05
+            @test result.cm ≈ separated.cm atol = 0.03
         end
     end
 
