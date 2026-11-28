@@ -43,12 +43,10 @@ Base.@kwdef struct TrainingSettings
     post_stall_far::Int = 4
     "loss weight of a post-stall point against a converged CFD case"
     post_stall_weight::Float64 = 0.1
-    "weight of the curvature of `cl`, `ln cd` and `cm` against the angle of attack"
-    curvature_weight::Float64 = 0.0
-    "random points per batch at which the curvature is penalised"
-    curvature_points::Int = 128
-    "angle step [deg] of the second difference that measures the curvature"
-    curvature_step::Float64 = 1.0
+    "gap [deg] between neighbouring converged CFD angles past which a point is interpolated"
+    interpolation_gap::Float64 = 2.0
+    "loss weight of an interpolated point against a converged CFD case"
+    interpolation_weight::Float64 = 0.0
     seed::Int = 1
 end
 
@@ -202,6 +200,86 @@ function post_stall_data(cases::AbstractVector{MasureCase}, settings::TrainingSe
 end
 
 """
+    shape_preserving_slopes(x, y) -> Vector
+
+Slopes at the knots `x` of the monotone piecewise-cubic Hermite interpolant of `y`
+(Fritsch and Butland): zero at a local extremum, so it never overshoots its data.
+"""
+function shape_preserving_slopes(x, y)
+    secants = diff(y) ./ diff(x)
+    slopes = [first(secants); zeros(length(x) - 2); last(secants)]
+    for k in 2:(length(x) - 1)
+        secants[k - 1] * secants[k] > 0 || continue
+        left, right = x[k] - x[k - 1], x[k + 1] - x[k]
+        w1, w2 = 2right + left, right + 2left
+        slopes[k] = (w1 + w2) / (w1 / secants[k - 1] + w2 / secants[k])
+    end
+    return slopes
+end
+
+"""
+    hermite(x, y, slopes, k, xi)
+
+The cubic Hermite interpolant on the knots `x` with values `y` and `slopes` at `xi`,
+inside the interval between knots `k` and `k + 1`.
+"""
+function hermite(x, y, slopes, k, xi)
+    h = x[k + 1] - x[k]
+    t = (xi - x[k]) / h
+    return (2t^3 - 3t^2 + 1) * y[k] + (t^3 - 2t^2 + t) * h * slopes[k] +
+           (3t^2 - 2t^3) * y[k + 1] + (t^3 - t^2) * h * slopes[k + 1]
+end
+
+"""
+    interpolated_data(cases, settings, rng) -> TrainingData
+
+One training point at a random angle inside every gap wider than `interpolation_gap`
+between neighbouring converged CFD angles of each polar of `cases`, its `cl`, `ln cd` and
+`cm` on the shape-preserving interpolant of [`shape_preserving_slopes`](@ref) through
+that polar's converged cases; labelled converged, without pressure targets.
+"""
+function interpolated_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings,
+        rng::AbstractRNG)
+    inputs, targets = Vector{Float64}[], Vector{Float64}[]
+    groups = polars(cases)
+    for key in sort(collect(keys(groups)))
+        polar = sort(groups[key]; by = c -> c.alpha)
+        knots = findall(converged, polar)
+        length(knots) < 3 && continue
+        alphas = [polar[i].alpha for i in knots]
+        values = reduce(hcat, [network_target(polar[i].cl, polar[i].cd, polar[i].cm)
+                               for i in knots])
+        slopes = [shape_preserving_slopes(alphas, row) for row in eachrow(values)]
+        for k in 1:(length(knots) - 1)
+            knots[k + 1] == knots[k] + 1 || continue
+            alphas[k + 1] - alphas[k] > settings.interpolation_gap || continue
+            alpha = alphas[k] + (alphas[k + 1] - alphas[k]) * rand(rng)
+            push!(inputs, network_input(profile(first(polar)), alpha, first(polar).Re))
+            push!(targets, [hermite(alphas, values[row, :], slopes[row], k, alpha)
+                            for row in 1:3])
+        end
+    end
+    n = length(inputs)
+    return TrainingData(reduce(hcat, inputs), reduce(hcat, targets),
+        fill(settings.interpolation_weight, n), trues(n),
+        fill(NaN, pressure_rows(settings.pressure), n))
+end
+
+"""
+    training_data(cases, settings) -> TrainingData
+
+The training data of `cases` with their post-stall points, and with interpolated points
+where `interpolation_weight` is positive.
+"""
+function training_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings)
+    rng = StableRNG(settings.seed)
+    data = vcat(TrainingData(cases; settings.pressure),
+        post_stall_data(cases, settings, rng))
+    settings.interpolation_weight > 0 || return data
+    return vcat(data, interpolated_data(cases, settings, rng))
+end
+
+"""
     finite_mean_std(values) -> (mean, std)
 
 Mean and standard deviation of each row of `values` over its finite entries.
@@ -286,101 +364,38 @@ function loss_and_slope(output, data::TrainingData, columns, settings::TrainingS
 end
 
 """
-    CurvaturePoints
+    gradient!(gradients, network, data, columns, settings) -> loss
 
-Profiles and Reynolds numbers of the training polars, and the range of angles of attack
-[deg] of their CFD, over which the curvature of the outputs is penalised.
-"""
-struct CurvaturePoints
-    polars::Vector{Tuple{LEIProfile{Float64}, Float64}}
-    low::Float64
-    high::Float64
-end
-
-function CurvaturePoints(cases::AbstractVector{MasureCase})
-    groups = polars(cases)
-    shapes = [(profile(first(groups[key])), key[2]) for key in sort(collect(keys(groups)))]
-    return CurvaturePoints(shapes, extrema(c -> c.alpha, cases)...)
-end
-
-"""
-    curvature_inputs(points, network, settings, rng) -> Matrix
-
-Normalised network inputs at `curvature_points` random polars and angles of `points`, in
-three blocks of columns: at each angle less `curvature_step`, at the angle, and plus it.
-"""
-function curvature_inputs(points::CurvaturePoints, network::Network,
-        settings::TrainingSettings, rng::AbstractRNG)
-    n = settings.curvature_points
-    chosen = rand(rng, points.polars, n)
-    alphas = points.low .+ (points.high - points.low) .* rand(rng, n)
-    inputs = [network_input(shape, alpha + shift, Re)
-              for shift in (-1, 0, 1) .* settings.curvature_step
-              for ((shape, Re), alpha) in zip(chosen, alphas)]
-    return (reduce(hcat, inputs) .- network.input_mean) ./ network.input_scale
-end
-
-"""
-    curvature_loss_and_slope(output, settings) -> (loss, d loss / d output)
-
-Weighted mean square second difference per square degree of the normalised `cl`, `ln cd`
-and `cm` outputs, from the three blocks of columns of [`curvature_inputs`](@ref).
-"""
-function curvature_loss_and_slope(output, settings::TrainingSettings)
-    n = size(output, 2) ÷ 3
-    step_squared = settings.curvature_step^2
-    slope = zero(output)
-    loss = 0.0
-    for j in 1:n, k in 1:3
-        curvature = (output[k, j] - 2 * output[k, n + j] + output[k, 2n + j]) / step_squared
-        weight = settings.curvature_weight / n
-        loss += weight * curvature^2 / 2
-        side = weight * curvature / step_squared
-        slope[k, j], slope[k, n + j], slope[k, 2n + j] = side, -2 * side, side
-    end
-    return loss, slope
-end
-
-"""
-    gradient!(gradients, network, data, columns, curvature, settings) -> loss
-
-Back-propagates the loss on the batch `columns` of normalised `data`, plus the curvature
-penalty at the normalised inputs `curvature`, into `gradients`, a network of the same shape.
+Back-propagates the batch loss of normalised `data` into `gradients`, a network of the
+same shape.
 """
 function gradient!(gradients::Network, network::Network, data::TrainingData, columns,
-        curvature::AbstractMatrix, settings::TrainingSettings)
-    activations = [[data.inputs[:, columns] curvature]]
+        settings::TrainingSettings)
+    activations = [data.inputs[:, columns]]
     affine_outputs = Matrix{Float64}[]
     for i in eachindex(network.weights)
         push!(affine_outputs, affine(network, i, activations[end]))
         push!(activations, activation(network, i, affine_outputs[end]))
     end
-    n = length(columns)
-    output = activations[end]
-    loss, slope = loss_and_slope(output[:, 1:n], data, columns, settings)
-    curvature_loss, curvature_slope = curvature_loss_and_slope(output[:, (n + 1):end],
-        settings)
-    slope = [slope curvature_slope]
+    loss, slope = loss_and_slope(activations[end], data, columns, settings)
     for i in reverse(eachindex(network.weights))
         i < length(network.weights) && (slope .*= swish_slope.(affine_outputs[i]))
         mul!(gradients.weights[i], slope, activations[i]')
         gradients.biases[i] .= vec(sum(slope; dims = 2))
         slope = network.weights[i]' * slope
     end
-    return loss + curvature_loss
+    return loss
 end
 
 parameters(network::Network) = [network.weights; network.biases]
 
 """
-    train(data, curvature_points, settings; every_100_epochs = (epoch, network) -> nothing)
-        -> Network
+    train(data, settings; every_100_epochs = (epoch, network) -> nothing) -> Network
 
-Trains a network on `data`, its curvature penalised at `curvature_points`, with AdamW and
-a cosine learning-rate decay, calling `every_100_epochs` with the network so far.
+Trains a network on `data` with AdamW and a cosine learning-rate decay, calling
+`every_100_epochs` with the network so far.
 """
-function train(training_data::TrainingData, curvature_points::CurvaturePoints,
-        settings::TrainingSettings;
+function train(training_data::TrainingData, settings::TrainingSettings;
         every_100_epochs = (epoch, network) -> nothing)
     rng = StableRNG(settings.seed)
     network = Network(settings.hidden, training_data, rng)
@@ -397,8 +412,7 @@ function train(training_data::TrainingData, curvature_points::CurvaturePoints,
         order = randperm(rng, n_samples)
         for batch in Iterators.partition(order, settings.batch_size)
             step += 1
-            curvature = curvature_inputs(curvature_points, network, settings, rng)
-            gradient!(gradients, network, data, batch, curvature, settings)
+            gradient!(gradients, network, data, batch, settings)
             progress = step / total_steps
             rate = settings.final_rate + (settings.initial_rate - settings.final_rate) *
                                          (1 + cospi(progress)) / 2
@@ -603,9 +617,7 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
     report(epoch, network) = print_errors("epoch $epoch validation",
         held_out_errors(network, validation))
     training = in_set(:train)
-    data = vcat(TrainingData(training; settings.pressure),
-        post_stall_data(training, settings, StableRNG(settings.seed)))
-    seconds = @elapsed network = train(data, CurvaturePoints(training), settings;
+    seconds = @elapsed network = train(training_data(training, settings), settings;
         every_100_epochs = report)
     write_network(joinpath(output_dir, "network.toml"), network)
     @printf("trained %s in %.0f s\n", settings.hidden, seconds)
