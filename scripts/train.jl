@@ -46,7 +46,7 @@ Base.@kwdef struct TrainingSettings
     "gap [deg] between neighbouring converged CFD angles past which a point is interpolated"
     interpolation_gap::Float64 = 2.0
     "loss weight of an interpolated point against a converged CFD case"
-    interpolation_weight::Float64 = 0.0
+    interpolation_weight::Float64 = 0.3
     seed::Int = 1
 end
 

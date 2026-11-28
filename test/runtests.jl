@@ -5,6 +5,7 @@ using ForwardDiff, Test
 const PROFILE = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
 
 central_difference(f, x; h = 1e-5) = (f(x + h) - f(x - h)) / 2h
+largest_fall(values) = maximum(accumulate(max, values) .- values)
 
 @testset "LeadingFoil" begin
     @testset "coefficients are smooth: derivatives match finite differences" begin
@@ -30,6 +31,21 @@ central_difference(f, x; h = 1e-5) = (f(x + h) - f(x - h)) / 2h
         polar = [coefficients(PROFILE, alpha, Re) for alpha in -5:1.0:10, Re in (1e6, 2e7)]
         @test all(diff(getfield.(polar, :cl); dims = 1) .> 0)
         @test all(getfield.(polar, :cd) .> 0)
+    end
+
+    @testset "attached flow: lift never dips between CFD angles it rises across" begin
+        edges = (-2.0, 0.0, 2.0, 6.0)
+        falls = Float64[]
+        for t in (0.04, 0.07, 0.1), eta in (0.1, 0.2, 0.35), kappa in (0.06, 0.1, 0.14),
+            delta in (-6.0, -2.0, 0.0), lambda in (0.15, 0.3), Re in (1e6, 2e7)
+            t / 2 <= kappa <= 2.5t || continue
+            profile = LEIProfile(; t, eta, kappa, delta, lambda)
+            for (left, right) in zip(edges[1:(end - 1)], edges[2:end])
+                lift = [coefficients(profile, alpha, Re).cl for alpha in left:0.1:right]
+                last(lift) > first(lift) && push!(falls, largest_fall(lift))
+            end
+        end
+        @test maximum(falls) < 0.005
     end
 
     @testset "confidence is high inside the data and falls outside it" begin
