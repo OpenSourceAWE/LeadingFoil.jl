@@ -2,6 +2,9 @@
 #   julia --project=scripts scripts/compare.jl queries <run directory>
 #   python scripts/extra_trees.py <run directory> <run directory>/query.csv
 #   julia --project=scripts scripts/compare.jl report <run directory>
+# Extra-Trees: Masure, K. R. G.: Regression Model of Leading Edge Inflatable Kite Profile
+#   Aerodynamics. MSc thesis, TU Delft, 2025.
+#   https://resolver.tudelft.nl/uuid:865d59fc-ccff-462e-9bac-e81725f1c0c9
 include("masure_data.jl")
 
 using LeadingFoil

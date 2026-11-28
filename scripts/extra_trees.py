@@ -7,6 +7,10 @@ cases.csv, with Masure's pipeline and hyperparameters, and writes its prediction
 test cases to extra_trees_test.csv and, when given, for the points of query.csv (columns
 Re,t,eta,kappa,delta,lambda,phi,alpha) to extra_trees_query.csv. Needs numpy and
 scikit-learn.
+
+From Masure, K. R. G.: Regression Model of Leading Edge Inflatable Kite Profile
+  Aerodynamics. MSc thesis, TU Delft, 2025.
+  https://resolver.tudelft.nl/uuid:865d59fc-ccff-462e-9bac-e81725f1c0c9
 """
 
 import csv

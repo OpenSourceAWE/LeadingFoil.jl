@@ -1,6 +1,11 @@
 # LeadingFoil.jl
 
-Lift, drag and pitching moment coefficients of leading-edge-inflatable (LEI) kite profiles from a small neural network trained on Kasper Masure's RANS CFD of about 135 000 profile, angle-of-attack and Reynolds-number combinations. It follows NeuralFoil's design: a network evaluated in plain Julia from committed weights, a confidence output that falls off outside the training data, and a separated-flow model it learned past the CFD's angles of attack, so one network covers the whole circle from -180° to 180°. Every output is smooth and differentiable in every input.
+Lift, drag and pitching moment coefficients of leading-edge-inflatable (LEI) kite profiles from a small neural network trained on the RANS CFD of about 135 000 profile, angle-of-attack and Reynolds-number combinations from Kasper Masure's MSc thesis and the paper publishing the same work:
+
+- Masure, K. R. G.: *Regression Model of Leading Edge Inflatable Kite Profile Aerodynamics*. MSc thesis, TU Delft, 2025. <https://resolver.tudelft.nl/uuid:865d59fc-ccff-462e-9bac-e81725f1c0c9>
+- Poland, J. A. W., Masure, K. R. G., Cayon, O., Schmehl, R.: Computational aerodynamics for soft-wing kite design. *Wind Energy Science* 11(11), 4147-4178, 2026. <https://doi.org/10.5194/wes-11-4147-2026>
+
+It follows NeuralFoil's design: a network evaluated in plain Julia from committed weights, a confidence output that falls off outside the training data, and a separated-flow model it learned past the CFD's angles of attack, so one network covers the whole circle from -180° to 180°. Every output is smooth and differentiable in every input.
 
 ```julia
 using LeadingFoil
