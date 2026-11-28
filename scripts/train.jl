@@ -524,6 +524,29 @@ function post_stall_deviation(network::Network, cases::AbstractVector{MasureCase
 end
 
 """
+    stall_difference(network, cases; step=0.1) -> NamedTuple
+
+For each polar of `cases`, the network's largest `cl` at positive angle on a grid `step`
+[deg] apart up to the last converged CFD angle, and its angle, minus the CFD's `cl_max` and
+stall angle [deg]: their medians, and the 90th percentiles of their magnitudes.
+"""
+function stall_difference(network::Network, cases::AbstractVector{MasureCase}; step = 0.1)
+    differences = NTuple{2, Float64}[]
+    for polar in values(polars(cases))
+        positive = filter(c -> converged(c) && c.alpha >= 0, polar)
+        length(positive) < 2 && continue
+        cfd_cl_max, peak = findmax(c -> c.cl, positive)
+        shape, Re = profile(first(positive)), first(positive).Re
+        angles = 0.0:step:maximum(c -> c.alpha, positive)
+        cl_max, i = findmax(alpha -> coefficients(shape, alpha, Re; network).cl, angles)
+        push!(differences, (cl_max - cfd_cl_max, angles[i] - positive[peak].alpha))
+    end
+    summary(k) = (median = median(getindex.(differences, k)),
+        p90 = quantile(abs.(getindex.(differences, k)), 0.9))
+    return (cl_max = summary(1), alpha = summary(2), n = length(differences))
+end
+
+"""
     training_cases(root) -> Vector{MasureCase}
 
 Every case except the flat profiles the generator substitutes when `kappa < t/2`.
@@ -563,6 +586,12 @@ function print_deviation(label, deviation)
         deviation.cm..., deviation.n)
 end
 
+function print_stall(label, stall)
+    @printf("%-28s network - CFD median / |p90|: cl_max %+.3f / %.3f  \
+             stall angle %+.1f / %.1f deg  (%d polars)\n", label, stall.cl_max...,
+        stall.alpha..., stall.n)
+end
+
 function main(output_dir = joinpath(@__DIR__, "..", "output");
         settings = TrainingSettings())
     mkpath(output_dir)
@@ -590,6 +619,7 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
             pressure_error(network, TrainingData(in_set(set); pressure = true)))
         print_wiggle("$set", lift_wiggle(network, in_set(set)))
         print_deviation("$set", post_stall_deviation(network, in_set(set), settings))
+        print_stall("$set", stall_difference(network, in_set(set)))
     end
     return network
 end

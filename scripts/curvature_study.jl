@@ -40,6 +40,29 @@ function study(output_dir, weights; seeds = 1:2)
     close(log)
 end
 
+"""
+    stall_study(output_dir)
+
+Writes to `stall.csv` in `output_dir` how far the `cl_max` and stall angle of each network
+the study saved there, and of the shipped network, lie from the CFD's on the validation and
+test shapes.
+"""
+function stall_study(output_dir)
+    cases = training_cases()
+    split = split_shapes(cases)
+    files = filter(f -> endswith(f, ".toml"), readdir(output_dir))
+    networks = [[f => read_network(joinpath(output_dir, f)) for f in files];
+                "shipped" => LeadingFoil.NETWORK]
+    open(joinpath(output_dir, "stall.csv"), "w") do log
+        println(log, "network,set,cl_max_median,cl_max_p90,alpha_median,alpha_p90,polars")
+        for (name, network) in networks, set in (:validation, :test)
+            stall = stall_difference(network,
+                filter(c -> split[shape_key(c)] == set, cases))
+            println(log, join((name, set, stall.cl_max..., stall.alpha..., stall.n), ','))
+        end
+    end
+end
+
 if abspath(PROGRAM_FILE) == @__FILE__
     study(ARGS[1], parse.(Float64, ARGS[2:end]))
 end
