@@ -4,27 +4,14 @@
 include("train.jl")
 
 """
-    epoch_seconds(data, settings; epochs=10) -> Float64
+    epoch_seconds(data, curvature_points, settings; epochs=10) -> Float64
 
 Wall time of one training epoch on `data`, from a run of `epochs` after a warm-up.
 """
-function epoch_seconds(data, settings; epochs = 10)
-    train(data, TrainingSettings(settings; epochs = 1))
-    return @elapsed(train(data, TrainingSettings(settings; epochs))) / epochs
-end
-
-TrainingSettings(settings::TrainingSettings; changes...) = TrainingSettings(;
-    (name => getfield(settings, name) for name in fieldnames(TrainingSettings))...,
-    changes...)
-
-"""
-    pressure_error(network, data) -> Float64
-
-Mean absolute error of the pressure coefficients over the stations of `data`.
-"""
-function pressure_error(network, data)
-    output = network_output(network, data.inputs)[5:end, :]
-    return mean(filter(isfinite, abs.(output .- data.pressures)))
+function epoch_seconds(data, curvature_points, settings; epochs = 10)
+    train(data, curvature_points, TrainingSettings(settings; epochs = 1))
+    return @elapsed(train(data, curvature_points, TrainingSettings(settings; epochs))) /
+           epochs
 end
 
 function study(output_dir = joinpath(@__DIR__, "..", "output", "pressure_study"))
@@ -40,7 +27,9 @@ function study(output_dir = joinpath(@__DIR__, "..", "output", "pressure_study")
         post_stall_data(train_cases, TrainingSettings(; pressure), StableRNG(1)))
                 for pressure in (false, true))
     test_pressure = TrainingData(test; pressure = true)
-    seconds = Dict(pressure => epoch_seconds(data[pressure], TrainingSettings(; pressure))
+    curvature_points = CurvaturePoints(train_cases)
+    seconds = Dict(pressure => epoch_seconds(data[pressure], curvature_points,
+                       TrainingSettings(; pressure))
                    for pressure in (false, true, false))
     say("seconds per epoch: $seconds")
     equal_time_epochs = round(Int, 1000 * seconds[true] / seconds[false])
@@ -58,7 +47,7 @@ function study(output_dir = joinpath(@__DIR__, "..", "output", "pressure_study")
         arm, seed = runs[i]
         settings = TrainingSettings(; arm.pressure, pressure_weight = arm.weight,
             arm.epochs, seed)
-        time = @elapsed network = train(data[arm.pressure], settings)
+        time = @elapsed network = train(data[arm.pressure], curvature_points, settings)
         write_network(joinpath(output_dir, "$(arm.weight)_$(arm.epochs)_seed$seed.toml"),
             network)
         pressure = arm.pressure ? pressure_error(network, test_pressure) : NaN

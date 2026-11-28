@@ -43,8 +43,23 @@ Base.@kwdef struct TrainingSettings
     post_stall_far::Int = 4
     "loss weight of a post-stall point against a converged CFD case"
     post_stall_weight::Float64 = 0.1
+    "weight of the curvature of `cl`, `ln cd` and `cm` against the angle of attack"
+    curvature_weight::Float64 = 0.0
+    "random points per batch at which the curvature is penalised"
+    curvature_points::Int = 128
+    "angle step [deg] of the second difference that measures the curvature"
+    curvature_step::Float64 = 1.0
     seed::Int = 1
 end
+
+"""
+    TrainingSettings(settings; changes...)
+
+`settings` with the fields named in `changes` replaced.
+"""
+TrainingSettings(settings::TrainingSettings; changes...) = TrainingSettings(;
+    (name => getfield(settings, name) for name in fieldnames(TrainingSettings))...,
+    changes...)
 
 """
     converged(case)
@@ -271,38 +286,101 @@ function loss_and_slope(output, data::TrainingData, columns, settings::TrainingS
 end
 
 """
-    gradient!(gradients, network, data, columns, settings) -> loss
+    CurvaturePoints
 
-Back-propagates the batch loss of normalised `data` into `gradients`, a network of the
-same shape.
+Profiles and Reynolds numbers of the training polars, and the range of angles of attack
+[deg] of their CFD, over which the curvature of the outputs is penalised.
+"""
+struct CurvaturePoints
+    polars::Vector{Tuple{LEIProfile{Float64}, Float64}}
+    low::Float64
+    high::Float64
+end
+
+function CurvaturePoints(cases::AbstractVector{MasureCase})
+    groups = polars(cases)
+    shapes = [(profile(first(groups[key])), key[2]) for key in sort(collect(keys(groups)))]
+    return CurvaturePoints(shapes, extrema(c -> c.alpha, cases)...)
+end
+
+"""
+    curvature_inputs(points, network, settings, rng) -> Matrix
+
+Normalised network inputs at `curvature_points` random polars and angles of `points`, in
+three blocks of columns: at each angle less `curvature_step`, at the angle, and plus it.
+"""
+function curvature_inputs(points::CurvaturePoints, network::Network,
+        settings::TrainingSettings, rng::AbstractRNG)
+    n = settings.curvature_points
+    chosen = rand(rng, points.polars, n)
+    alphas = points.low .+ (points.high - points.low) .* rand(rng, n)
+    inputs = [network_input(shape, alpha + shift, Re)
+              for shift in (-1, 0, 1) .* settings.curvature_step
+              for ((shape, Re), alpha) in zip(chosen, alphas)]
+    return (reduce(hcat, inputs) .- network.input_mean) ./ network.input_scale
+end
+
+"""
+    curvature_loss_and_slope(output, settings) -> (loss, d loss / d output)
+
+Weighted mean square second difference per square degree of the normalised `cl`, `ln cd`
+and `cm` outputs, from the three blocks of columns of [`curvature_inputs`](@ref).
+"""
+function curvature_loss_and_slope(output, settings::TrainingSettings)
+    n = size(output, 2) ÷ 3
+    step_squared = settings.curvature_step^2
+    slope = zero(output)
+    loss = 0.0
+    for j in 1:n, k in 1:3
+        curvature = (output[k, j] - 2 * output[k, n + j] + output[k, 2n + j]) / step_squared
+        weight = settings.curvature_weight / n
+        loss += weight * curvature^2 / 2
+        side = weight * curvature / step_squared
+        slope[k, j], slope[k, n + j], slope[k, 2n + j] = side, -2 * side, side
+    end
+    return loss, slope
+end
+
+"""
+    gradient!(gradients, network, data, columns, curvature, settings) -> loss
+
+Back-propagates the loss on the batch `columns` of normalised `data`, plus the curvature
+penalty at the normalised inputs `curvature`, into `gradients`, a network of the same shape.
 """
 function gradient!(gradients::Network, network::Network, data::TrainingData, columns,
-        settings::TrainingSettings)
-    activations = [data.inputs[:, columns]]
+        curvature::AbstractMatrix, settings::TrainingSettings)
+    activations = [[data.inputs[:, columns] curvature]]
     affine_outputs = Matrix{Float64}[]
     for i in eachindex(network.weights)
         push!(affine_outputs, affine(network, i, activations[end]))
         push!(activations, activation(network, i, affine_outputs[end]))
     end
-    loss, slope = loss_and_slope(activations[end], data, columns, settings)
+    n = length(columns)
+    output = activations[end]
+    loss, slope = loss_and_slope(output[:, 1:n], data, columns, settings)
+    curvature_loss, curvature_slope = curvature_loss_and_slope(output[:, (n + 1):end],
+        settings)
+    slope = [slope curvature_slope]
     for i in reverse(eachindex(network.weights))
         i < length(network.weights) && (slope .*= swish_slope.(affine_outputs[i]))
         mul!(gradients.weights[i], slope, activations[i]')
         gradients.biases[i] .= vec(sum(slope; dims = 2))
         slope = network.weights[i]' * slope
     end
-    return loss
+    return loss + curvature_loss
 end
 
 parameters(network::Network) = [network.weights; network.biases]
 
 """
-    train(data, settings; every_100_epochs = (epoch, network) -> nothing) -> Network
+    train(data, curvature_points, settings; every_100_epochs = (epoch, network) -> nothing)
+        -> Network
 
-Trains a network on `data` with AdamW and a cosine learning-rate decay, calling
-`every_100_epochs` with the network so far.
+Trains a network on `data`, its curvature penalised at `curvature_points`, with AdamW and
+a cosine learning-rate decay, calling `every_100_epochs` with the network so far.
 """
-function train(training_data::TrainingData, settings::TrainingSettings;
+function train(training_data::TrainingData, curvature_points::CurvaturePoints,
+        settings::TrainingSettings;
         every_100_epochs = (epoch, network) -> nothing)
     rng = StableRNG(settings.seed)
     network = Network(settings.hidden, training_data, rng)
@@ -319,7 +397,8 @@ function train(training_data::TrainingData, settings::TrainingSettings;
         order = randperm(rng, n_samples)
         for batch in Iterators.partition(order, settings.batch_size)
             step += 1
-            gradient!(gradients, network, data, batch, settings)
+            curvature = curvature_inputs(curvature_points, network, settings, rng)
+            gradient!(gradients, network, data, batch, curvature, settings)
             progress = step / total_steps
             rate = settings.final_rate + (settings.initial_rate - settings.final_rate) *
                                          (1 + cospi(progress)) / 2
@@ -356,6 +435,57 @@ function held_out_errors(network::Network, cases::AbstractVector{MasureCase})
         log_cd = mean(abs, log.(cd) .- log.(getfield.(truth, :cd))),
         cm = mean(abs, cm .- getfield.(truth, :cm)),
         convergence = mean((output[4, :] .> 0) .== ok), n = length(truth))
+end
+
+"""
+    pressure_error(network, data) -> Float64
+
+Mean absolute error of the pressure coefficients over the stations of `data`.
+"""
+function pressure_error(network::Network, data::TrainingData)
+    output = network_output(network, data.inputs)[5:end, :]
+    return mean(filter(isfinite, abs.(output .- data.pressures)))
+end
+
+"""
+    largest_fall(values) -> Float64
+
+The largest amount by which `values` fall below an earlier entry; zero where they never do.
+"""
+function largest_fall(values)
+    peak, fall = -Inf, 0.0
+    for value in values
+        peak = max(peak, value)
+        fall = max(fall, peak - value)
+    end
+    return fall
+end
+
+"""
+    lift_wiggle(network, cases; low=-10, high=10, step=0.1) -> Vector{Float64}
+
+For each polar of `cases`, the largest fall of the network's `cl` on angles `step` [deg]
+apart between neighbouring converged CFD angles in [`low`, `high`] where the CFD's `cl`
+rises.
+"""
+function lift_wiggle(network::Network, cases::AbstractVector{MasureCase}; low = -10.0,
+        high = 10.0, step = 0.1)
+    falls = Float64[]
+    for polar in values(polars(cases))
+        attached = sort(filter(c -> converged(c) && low <= c.alpha <= high, polar);
+            by = c -> c.alpha)
+        length(attached) < 2 && continue
+        shape, Re = profile(first(attached)), first(attached).Re
+        fall = 0.0
+        for (left, right) in zip(attached[1:(end - 1)], attached[2:end])
+            right.cl > left.cl || continue
+            lift = [coefficients(shape, alpha, Re; network).cl
+                    for alpha in left.alpha:step:right.alpha]
+            fall = max(fall, largest_fall(lift))
+        end
+        push!(falls, fall)
+    end
+    return falls
 end
 
 """
@@ -421,6 +551,12 @@ function print_errors(label, errors)
         label, errors.cl, errors.cd, errors.log_cd, errors.cm, errors.convergence, errors.n)
 end
 
+function print_wiggle(label, falls)
+    @printf("%-28s lift falls between rising CFD angles > 0.005 / 0.02: %d / %d  \
+             mean %.4f  (%d polars)\n", label, count(>(0.005), falls),
+        count(>(0.02), falls), mean(falls), length(falls))
+end
+
 function print_deviation(label, deviation)
     @printf("%-28s post-stall deviation median / p90: cl %.3f / %.3f  ln cd %.3f / %.3f  \
              cm %.3f / %.3f  (%d polars)\n", label, deviation.cl..., deviation.log_cd...,
@@ -440,7 +576,8 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
     training = in_set(:train)
     data = vcat(TrainingData(training; settings.pressure),
         post_stall_data(training, settings, StableRNG(settings.seed)))
-    seconds = @elapsed network = train(data, settings; every_100_epochs = report)
+    seconds = @elapsed network = train(data, CurvaturePoints(training), settings;
+        every_100_epochs = report)
     write_network(joinpath(output_dir, "network.toml"), network)
     @printf("trained %s in %.0f s\n", settings.hidden, seconds)
     for set in (:train, :validation, :test)
@@ -449,6 +586,9 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
             print_errors("$set Re=$Re", held_out_errors(network, cases_at_Re))
         end
         print_errors("$set", held_out_errors(network, in_set(set)))
+        settings.pressure && @printf("%-28s cp %.4f\n", set,
+            pressure_error(network, TrainingData(in_set(set); pressure = true)))
+        print_wiggle("$set", lift_wiggle(network, in_set(set)))
         print_deviation("$set", post_stall_deviation(network, in_set(set), settings))
     end
     return network
