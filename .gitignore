@@ -1,0 +1,5 @@
+Manifest*.toml
+!Manifest*.toml.default
+LocalPreferences.toml
+docs/build/
+output/

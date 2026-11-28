@@ -1,0 +1,414 @@
+# Trains the LeadingFoil network on Masure's CFD data. Run from the scripts environment:
+#   julia --project=scripts -t auto scripts/train.jl [output directory]
+# The output directory receives the network and every case tagged with its set.
+include("masure_data.jl")
+
+using LeadingFoil
+using LeadingFoil: Network, affine, activation, network_input, network_target,
+                   network_output, normalised_output, write_network, sigmoid
+using LinearAlgebra, Printf, Random, StableRNGs, Statistics
+
+"""
+    TrainingSettings
+
+Network size and optimiser settings of one training run.
+"""
+Base.@kwdef struct TrainingSettings
+    "widths of the hidden layers"
+    hidden::Vector{Int} = [64, 64, 64, 64]
+    epochs::Int = 1000
+    batch_size::Int = 512
+    "learning rate at the start, decaying along a cosine to `final_rate`"
+    initial_rate::Float64 = 2e-3
+    final_rate::Float64 = 1e-5
+    "decoupled weight decay per step, relative to the learning rate"
+    weight_decay::Float64 = 1e-5
+    "transition width of the Huber loss on the normalised coefficient outputs"
+    huber_delta::Float64 = 0.05
+    "weights of the `cl`, `ln cd` and `cm` losses"
+    output_weights::Vector{Float64} = [1.0, 3.0, 1.0]
+    "weight of the convergence cross-entropy against the coefficient losses"
+    confidence_weight::Float64 = 0.05
+    "angle [deg] between the CFD's last angle of attack and the first post-stall point"
+    post_stall_gap::Float64 = 4.0
+    "angle [deg] over which a post-stall curve's offset to the last CFD values decays by e"
+    post_stall_decay::Float64 = 6.0
+    "post-stall points per polar on each side within 20° past the gap"
+    post_stall_near::Int = 4
+    "post-stall points per polar over the rest of the circle"
+    post_stall_far::Int = 4
+    "loss weight of a post-stall point against a converged CFD case"
+    post_stall_weight::Float64 = 0.1
+    seed::Int = 1
+end
+
+"""
+    converged(case)
+
+Whether the CFD case stopped on its residual criterion before the iteration cap, with a
+positive drag coefficient.
+"""
+converged(case::MasureCase) = case.iterations < 5001 && case.cd > 0
+
+shape_key(case::MasureCase) = (case.t, case.eta, case.kappa, case.delta, case.lambda)
+
+"""
+    split_shapes(cases; test=0.15, validation=0.1, seed=42) -> Dict(shape => set)
+
+Assigns each profile shape, with all its angles of attack and Reynolds numbers, to one set:
+`:train`, `:validation` or `:test`.
+"""
+function split_shapes(cases; test = 0.15, validation = 0.1, seed = 42)
+    shapes = shuffle(StableRNG(seed), sort(unique(shape_key.(cases))))
+    n_test, n_validation = round(Int, test * length(shapes)),
+                           round(Int, validation * length(shapes))
+    set(i) = i <= n_test ? :test : i <= n_test + n_validation ? :validation : :train
+    return Dict(shape => set(i) for (i, shape) in enumerate(shapes))
+end
+
+"""
+    polars(cases) -> Dict((shape, Re) => cases)
+
+The cases grouped into one polar per profile shape and Reynolds number.
+"""
+function polars(cases)
+    groups = Dict{Tuple{NTuple{5, Float64}, Float64}, Vector{MasureCase}}()
+    for case in cases
+        push!(get!(groups, (shape_key(case), case.Re), MasureCase[]), case)
+    end
+    return groups
+end
+
+profile(case::MasureCase) = LEIProfile(case.t, case.eta, case.kappa, case.delta,
+    case.lambda, case.phi)
+
+"""
+    TrainingData
+
+Network inputs, coefficient targets, their loss weights (zero where a sample has no
+targets) and convergence labels, one column or entry per sample.
+"""
+struct TrainingData
+    inputs::Matrix{Float64}
+    targets::Matrix{Float64}
+    weights::Vector{Float64}
+    converged::BitVector
+end
+
+function TrainingData(cases::AbstractVector{MasureCase})
+    inputs = reduce(hcat, [network_input(profile(c), c.alpha, c.Re) for c in cases])
+    targets = reduce(hcat,
+        [converged(c) ? network_target(c.cl, c.cd, c.cm) : fill(NaN, 3) for c in cases])
+    return TrainingData(inputs, targets, Float64.(converged.(cases)), converged.(cases))
+end
+
+Base.vcat(a::TrainingData, b::TrainingData) = TrainingData([a.inputs b.inputs],
+    [a.targets b.targets], [a.weights; b.weights], [a.converged; b.converged])
+
+"""
+    joined_post_stall(alpha, polar, decay) -> [cl, ln cd, cm]
+
+Truong's post-stall coefficients at `alpha` [deg], offset to meet the first and last
+converged CFD cases of `polar`, each offset decaying by e every `decay` degrees away.
+"""
+function joined_post_stall(alpha, polar::AbstractVector{MasureCase}, decay)
+    target(a) = network_target(post_stall_coefficients(a, first(polar).Re)...)
+    converged_cases = filter(converged, polar)
+    low, high = argmin(c -> c.alpha, converged_cases), argmax(c -> c.alpha, converged_cases)
+    joined = target(alpha)
+    for (case, distance) in ((high, mod(alpha - high.alpha, 360)),
+        (low, mod(low.alpha - alpha, 360)))
+        offset = network_target(case.cl, case.cd, case.cm) .- target(case.alpha)
+        joined .+= offset .* exp(-distance / decay)
+    end
+    return joined
+end
+
+"""
+    post_stall_angles(rng, edges, settings) -> Vector{Float64}
+
+Random angles of attack [deg] past the CFD's `edges` and the gap: `post_stall_near` on
+each side within 20° of the gap, and `post_stall_far` over the rest of the circle.
+"""
+function post_stall_angles(rng::AbstractRNG, edges, settings::TrainingSettings)
+    low, high = edges.low - settings.post_stall_gap, edges.high + settings.post_stall_gap
+    near = 20.0
+    far_start, far_length = high + near, low - near + 360 - (high + near)
+    angles = [high .+ near .* rand(rng, settings.post_stall_near);
+              low .- near .* rand(rng, settings.post_stall_near);
+              far_start .+ far_length .* rand(rng, settings.post_stall_far)]
+    return rem.(angles, 360, RoundNearest)
+end
+
+"""
+    post_stall_data(cases, settings, rng) -> TrainingData
+
+Training points past the CFD of every polar in `cases` with a converged case, on Truong's
+model joined to that polar, labelled not converged.
+"""
+function post_stall_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings,
+        rng::AbstractRNG)
+    edges = NamedTuple{(:low, :high)}(extrema(c -> c.alpha, cases))
+    inputs, targets = Vector{Float64}[], Vector{Float64}[]
+    groups = polars(cases)
+    for key in sort(collect(keys(groups)))
+        polar = groups[key]
+        any(converged, polar) || continue
+        for alpha in post_stall_angles(rng, edges, settings)
+            push!(inputs, network_input(profile(first(polar)), alpha, first(polar).Re))
+            push!(targets, joined_post_stall(alpha, polar, settings.post_stall_decay))
+        end
+    end
+    n = length(inputs)
+    return TrainingData(reduce(hcat, inputs), reduce(hcat, targets),
+        fill(settings.post_stall_weight, n), falses(n))
+end
+
+"""
+    Network(hidden, data, rng)
+
+A network with Glorot-uniform weights, zero biases and the `hidden` layer widths,
+normalising inputs and coefficient outputs by the mean and standard deviation of `data`.
+"""
+function LeadingFoil.Network(hidden::AbstractVector{<:Integer}, data::TrainingData,
+        rng::AbstractRNG)
+    layer_sizes = [size(data.inputs, 1); hidden; 4]
+    pairs = zip(layer_sizes[1:(end - 1)], layer_sizes[2:end])
+    weights = [sqrt(6 / (n_in + n_out)) .* (2 .* rand(rng, n_out, n_in) .- 1)
+               for (n_in, n_out) in pairs]
+    targets = data.targets[:, data.converged]
+    return Network(weights, [zeros(n_out) for (_, n_out) in pairs],
+        vec(mean(data.inputs; dims = 2)), vec(std(data.inputs; dims = 2)),
+        [vec(mean(targets; dims = 2)); 0.0], [vec(std(targets; dims = 2)); 1.0])
+end
+
+"""
+    normalised(data, network) -> TrainingData
+
+`data` with its inputs and targets normalised as `network` normalises them.
+"""
+function normalised(data::TrainingData, network::Network)
+    inputs = (data.inputs .- network.input_mean) ./ network.input_scale
+    targets = (data.targets .- network.output_mean[1:3]) ./ network.output_scale[1:3]
+    return TrainingData(inputs, targets, data.weights, data.converged)
+end
+
+huber(x, delta) = abs(x) <= delta ? x^2 / 2 : delta * (abs(x) - delta / 2)
+huber_slope(x, delta) = clamp(x, -delta, delta)
+swish_slope(z) = (s = sigmoid(z); s * (1 + z * (1 - s)))
+
+"""
+    loss_and_slope(output, data, columns, settings) -> (loss, d loss / d output)
+
+Weighted Huber loss on the normalised coefficient outputs of samples with targets plus the
+weighted cross-entropy of the convergence logit, averaged over the batch.
+"""
+function loss_and_slope(output, data::TrainingData, columns, settings::TrainingSettings)
+    slope = zero(output)
+    loss = 0.0
+    n = length(columns)
+    for (j, column) in enumerate(columns)
+        if data.weights[column] > 0
+            for k in 1:3
+                error = output[k, j] - data.targets[k, column]
+                weight = settings.output_weights[k] * data.weights[column] / n
+                loss += weight * huber(error, settings.huber_delta)
+                slope[k, j] = weight * huber_slope(error, settings.huber_delta)
+            end
+        end
+        label = data.converged[column]
+        logit = output[4, j]
+        loss += settings.confidence_weight *
+                (max(logit, 0) - logit * label + log1p(exp(-abs(logit)))) / n
+        slope[4, j] = settings.confidence_weight * (sigmoid(logit) - label) / n
+    end
+    return loss, slope
+end
+
+"""
+    gradient!(gradients, network, data, columns, settings) -> loss
+
+Back-propagates the batch loss of normalised `data` into `gradients`, a network of the
+same shape.
+"""
+function gradient!(gradients::Network, network::Network, data::TrainingData, columns,
+        settings::TrainingSettings)
+    activations = [data.inputs[:, columns]]
+    affine_outputs = Matrix{Float64}[]
+    for i in eachindex(network.weights)
+        push!(affine_outputs, affine(network, i, activations[end]))
+        push!(activations, activation(network, i, affine_outputs[end]))
+    end
+    loss, slope = loss_and_slope(activations[end], data, columns, settings)
+    for i in reverse(eachindex(network.weights))
+        i < length(network.weights) && (slope .*= swish_slope.(affine_outputs[i]))
+        mul!(gradients.weights[i], slope, activations[i]')
+        gradients.biases[i] .= vec(sum(slope; dims = 2))
+        slope = network.weights[i]' * slope
+    end
+    return loss
+end
+
+parameters(network::Network) = [network.weights; network.biases]
+
+"""
+    train(data, settings; every_100_epochs = (epoch, network) -> nothing) -> Network
+
+Trains a network on `data` with AdamW and a cosine learning-rate decay, calling
+`every_100_epochs` with the network so far.
+"""
+function train(training_data::TrainingData, settings::TrainingSettings;
+        every_100_epochs = (epoch, network) -> nothing)
+    rng = StableRNG(settings.seed)
+    network = Network(settings.hidden, training_data, rng)
+    gradients = Network(settings.hidden, training_data, rng)
+    data = normalised(training_data, network)
+    first_moments = zero.(parameters(network))
+    second_moments = zero.(parameters(network))
+    beta1, beta2 = 0.9, 0.999
+    n_samples = size(data.inputs, 2)
+    batches_per_epoch = cld(n_samples, settings.batch_size)
+    total_steps = settings.epochs * batches_per_epoch
+    step = 0
+    for epoch in 1:settings.epochs
+        order = randperm(rng, n_samples)
+        for batch in Iterators.partition(order, settings.batch_size)
+            step += 1
+            gradient!(gradients, network, data, batch, settings)
+            progress = step / total_steps
+            rate = settings.final_rate + (settings.initial_rate - settings.final_rate) *
+                                         (1 + cospi(progress)) / 2
+            for (value, slope, m, v) in zip(parameters(network), parameters(gradients),
+                first_moments, second_moments)
+                @. m = beta1 * m + (1 - beta1) * slope
+                @. v = beta2 * v + (1 - beta2) * slope^2
+                @. value -= rate * ((m / (1 - beta1^step)) /
+                                    (sqrt(v / (1 - beta2^step)) + 1e-8) +
+                                    settings.weight_decay * value)
+            end
+        end
+        epoch % 100 == 0 && every_100_epochs(epoch, network)
+    end
+    return network
+end
+
+"""
+    held_out_errors(network, cases) -> NamedTuple
+
+Mean absolute errors of `cl`, `cd` and `cm` over the converged `cases`, and the share of
+all cases whose convergence the network classifies correctly.
+"""
+function held_out_errors(network::Network, cases::AbstractVector{MasureCase})
+    data = TrainingData(cases)
+    output = network_output(network, data.inputs)
+    ok = data.converged
+    cl = output[1, ok]
+    cd = exp.(output[2, ok])
+    cm = output[3, ok]
+    truth = cases[ok]
+    return (cl = mean(abs, cl .- getfield.(truth, :cl)),
+        cd = mean(abs, cd .- getfield.(truth, :cd)),
+        log_cd = mean(abs, log.(cd) .- log.(getfield.(truth, :cd))),
+        cm = mean(abs, cm .- getfield.(truth, :cm)),
+        convergence = mean((output[4, :] .> 0) .== ok), n = length(truth))
+end
+
+"""
+    largest_deviation(network, polar, angles, decay) -> NTuple{3}
+
+The largest absolute differences in `cl`, `ln cd` and `cm` between [`coefficients`](@ref)
+and the joined post-stall curve of `polar` over `angles` [deg].
+"""
+function largest_deviation(network::Network, polar, angles, decay)
+    shape, Re = profile(first(polar)), first(polar).Re
+    largest = zeros(3)
+    for alpha in angles
+        result = coefficients(shape, alpha, Re; network)
+        deviation = [result.cl, log(result.cd), result.cm] .-
+                    joined_post_stall(alpha, polar, decay)
+        largest .= max.(largest, abs.(deviation))
+    end
+    return Tuple(largest)
+end
+
+"""
+    post_stall_deviation(network, cases, settings) -> NamedTuple
+
+The median and 90th percentile over the polars of `cases` of [`largest_deviation`](@ref)
+at every degree past the CFD, in `cl`, `ln cd` and `cm`.
+"""
+function post_stall_deviation(network::Network, cases::AbstractVector{MasureCase},
+        settings::TrainingSettings)
+    low, high = extrema(c -> c.alpha, cases)
+    angles = [high:179.0; -180.0:low]
+    deviations = [largest_deviation(network, polar, angles, settings.post_stall_decay)
+                  for polar in values(polars(cases)) if any(converged, polar)]
+    summary(k) = (median = median(getindex.(deviations, k)),
+        p90 = quantile(getindex.(deviations, k), 0.9))
+    return (cl = summary(1), log_cd = summary(2), cm = summary(3), n = length(deviations))
+end
+
+"""
+    training_cases(root) -> Vector{MasureCase}
+
+Every case except the flat profiles the generator substitutes when `kappa < t/2`.
+"""
+training_cases(root = "/home/agent/data/masure_cfd") =
+    filter(c -> c.phi > 0, read_masure(root))
+
+"""
+    write_cases(file, cases, split)
+
+Writes every case with its set to CSV, the input of `extra_trees.py`.
+"""
+function write_cases(file, cases, split)
+    open(file, "w") do io
+        println(io, "Re,t,eta,kappa,delta,lambda,phi,alpha,cl,cd,cm,converged,set")
+        for c in cases
+            println(io, join((c.Re, c.t, c.eta, c.kappa, c.delta, c.lambda, c.phi, c.alpha,
+                    c.cl, c.cd, c.cm, Int(converged(c)), split[shape_key(c)]), ','))
+        end
+    end
+end
+
+function print_errors(label, errors)
+    @printf("%-28s cl %.4f  cd %.5f  ln cd %.4f  cm %.4f  convergence %.3f  (n = %d)\n",
+        label, errors.cl, errors.cd, errors.log_cd, errors.cm, errors.convergence, errors.n)
+end
+
+function print_deviation(label, deviation)
+    @printf("%-28s post-stall deviation median / p90: cl %.3f / %.3f  ln cd %.3f / %.3f  \
+             cm %.3f / %.3f  (%d polars)\n", label, deviation.cl..., deviation.log_cd...,
+        deviation.cm..., deviation.n)
+end
+
+function main(output_dir = joinpath(@__DIR__, "..", "output");
+        settings = TrainingSettings())
+    mkpath(output_dir)
+    cases = training_cases()
+    split = split_shapes(cases)
+    write_cases(joinpath(output_dir, "cases.csv"), cases, split)
+    in_set(set) = filter(c -> split[shape_key(c)] == set, cases)
+    validation = in_set(:validation)
+    report(epoch, network) = print_errors("epoch $epoch validation",
+        held_out_errors(network, validation))
+    training = in_set(:train)
+    data = vcat(TrainingData(training),
+        post_stall_data(training, settings, StableRNG(settings.seed)))
+    seconds = @elapsed network = train(data, settings; every_100_epochs = report)
+    write_network(joinpath(output_dir, "network.toml"), network)
+    @printf("trained %s in %.0f s\n", settings.hidden, seconds)
+    for set in (:train, :validation, :test)
+        for Re in (1e6, 5e6, 2e7)
+            cases_at_Re = filter(c -> c.Re == Re, in_set(set))
+            print_errors("$set Re=$Re", held_out_errors(network, cases_at_Re))
+        end
+        print_errors("$set", held_out_errors(network, in_set(set)))
+        print_deviation("$set", post_stall_deviation(network, in_set(set), settings))
+    end
+    return network
+end
+
+if abspath(PROGRAM_FILE) == @__FILE__
+    main(ARGS...)
+end

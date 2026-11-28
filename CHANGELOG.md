@@ -1,0 +1,7 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- `coefficients(profile, alpha, Re)`: lift, drag and moment coefficients of an `LEIProfile` with a confidence, from one network trained on Masure's CFD and, past it, on `post_stall_coefficients` joined to each profile's CFD, smooth from -180° to 180°.
