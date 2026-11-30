@@ -28,7 +28,7 @@ The shape parameters carry the names of VortexStepMethod.jl's geometry YAML: tub
 | `alpha` | -10° to 22° |
 | `Re` | 1e6 to 2e7 |
 
-Outside these ranges `confidence` decays towards zero. Past the CFD's angles of attack the network was trained on [`post_stall_coefficients`](@ref), joined to each profile's last converged CFD values, and follows it closely far past stall.
+Outside these ranges `confidence` decays towards zero. Past the CFD's angles of attack the network was trained on [`post_stall_coefficients`](@ref), joined to each profile's last converged CFD values, and follows it closely far past stall. Between the CFD's angles of attack, which lie 2° to 5° apart in attached flow, it was also trained on a shape-preserving interpolation of each profile's polar, so its lift does not dip between two angles across which the CFD's lift rises.
 
 ## Pressure distribution
 
@@ -38,4 +38,4 @@ For coupling with a structural model, [`pressure_distribution`](@ref) gives the 
 (; tube, upper, lower, load, confidence) = pressure_distribution(profile, 6.0, 5e6)
 ```
 
-Tube angles run from the leading edge, positive over the top of the tube and negative under it, continuing past -180° round its rear to where the lower canopy face joins it. Which stations lie on the surface depends on the shape: where the canopy leaves the tube is the structural model's geometry, and a station beyond the end of a surface holds the value at that end. The same network gives the coefficients and the pressure. Integrated on the profile's shape, the pressure gives back the lift and moment `coefficients` returns: on held-out CFD shapes within 0.007 in lift and 0.0014 in moment for half the cases, and within 0.021 and 0.004 for nine in ten. The pressure is learned from the CFD alone, so past its angles of attack it is not trained and only `coefficients` holds. Skin friction is not returned; it carries most of the drag but little of the lift and moment.
+Tube angles run from the leading edge, positive over the top of the tube and negative under it, continuing past -180° round its rear to where the lower canopy face joins it. Which stations lie on the surface depends on the shape: where the canopy leaves the tube is the structural model's geometry, and a station beyond the end of a surface holds the value at that end. The same network gives the coefficients and the pressure. Integrated on the profile's shape, the pressure gives back the lift and moment `coefficients` returns: on held-out CFD shapes within 0.007 in lift and 0.0016 in moment for half the cases, and within 0.021 and 0.004 for nine in ten. The pressure is learned from the CFD alone, so past its angles of attack it is not trained and only `coefficients` holds. Skin friction is not returned; it carries most of the drag but little of the lift and moment.

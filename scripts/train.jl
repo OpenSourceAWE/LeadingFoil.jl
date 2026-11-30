@@ -43,8 +43,21 @@ Base.@kwdef struct TrainingSettings
     post_stall_far::Int = 4
     "loss weight of a post-stall point against a converged CFD case"
     post_stall_weight::Float64 = 0.1
+    "gap [deg] between neighbouring converged CFD angles past which a point is interpolated"
+    interpolation_gap::Float64 = 2.0
+    "loss weight of an interpolated point against a converged CFD case"
+    interpolation_weight::Float64 = 0.3
     seed::Int = 1
 end
+
+"""
+    TrainingSettings(settings; changes...)
+
+`settings` with the fields named in `changes` replaced.
+"""
+TrainingSettings(settings::TrainingSettings; changes...) = TrainingSettings(;
+    (name => getfield(settings, name) for name in fieldnames(TrainingSettings))...,
+    changes...)
 
 """
     converged(case)
@@ -184,6 +197,86 @@ function post_stall_data(cases::AbstractVector{MasureCase}, settings::TrainingSe
     return TrainingData(reduce(hcat, inputs), reduce(hcat, targets),
         fill(settings.post_stall_weight, n), falses(n),
         fill(NaN, pressure_rows(settings.pressure), n))
+end
+
+"""
+    shape_preserving_slopes(x, y) -> Vector
+
+Slopes at the knots `x` of the monotone piecewise-cubic Hermite interpolant of `y`
+(Fritsch and Butland): zero at a local extremum, so it never overshoots its data.
+"""
+function shape_preserving_slopes(x, y)
+    secants = diff(y) ./ diff(x)
+    slopes = [first(secants); zeros(length(x) - 2); last(secants)]
+    for k in 2:(length(x) - 1)
+        secants[k - 1] * secants[k] > 0 || continue
+        left, right = x[k] - x[k - 1], x[k + 1] - x[k]
+        w1, w2 = 2right + left, right + 2left
+        slopes[k] = (w1 + w2) / (w1 / secants[k - 1] + w2 / secants[k])
+    end
+    return slopes
+end
+
+"""
+    hermite(x, y, slopes, k, xi)
+
+The cubic Hermite interpolant on the knots `x` with values `y` and `slopes` at `xi`,
+inside the interval between knots `k` and `k + 1`.
+"""
+function hermite(x, y, slopes, k, xi)
+    h = x[k + 1] - x[k]
+    t = (xi - x[k]) / h
+    return (2t^3 - 3t^2 + 1) * y[k] + (t^3 - 2t^2 + t) * h * slopes[k] +
+           (3t^2 - 2t^3) * y[k + 1] + (t^3 - t^2) * h * slopes[k + 1]
+end
+
+"""
+    interpolated_data(cases, settings, rng) -> TrainingData
+
+One training point at a random angle inside every gap wider than `interpolation_gap`
+between neighbouring converged CFD angles of each polar of `cases`, its `cl`, `ln cd` and
+`cm` on the shape-preserving interpolant of [`shape_preserving_slopes`](@ref) through
+that polar's converged cases; labelled converged, without pressure targets.
+"""
+function interpolated_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings,
+        rng::AbstractRNG)
+    inputs, targets = Vector{Float64}[], Vector{Float64}[]
+    groups = polars(cases)
+    for key in sort(collect(keys(groups)))
+        polar = sort(groups[key]; by = c -> c.alpha)
+        knots = findall(converged, polar)
+        length(knots) < 3 && continue
+        alphas = [polar[i].alpha for i in knots]
+        values = reduce(hcat, [network_target(polar[i].cl, polar[i].cd, polar[i].cm)
+                               for i in knots])
+        slopes = [shape_preserving_slopes(alphas, row) for row in eachrow(values)]
+        for k in 1:(length(knots) - 1)
+            knots[k + 1] == knots[k] + 1 || continue
+            alphas[k + 1] - alphas[k] > settings.interpolation_gap || continue
+            alpha = alphas[k] + (alphas[k + 1] - alphas[k]) * rand(rng)
+            push!(inputs, network_input(profile(first(polar)), alpha, first(polar).Re))
+            push!(targets, [hermite(alphas, values[row, :], slopes[row], k, alpha)
+                            for row in 1:3])
+        end
+    end
+    n = length(inputs)
+    return TrainingData(reduce(hcat, inputs), reduce(hcat, targets),
+        fill(settings.interpolation_weight, n), trues(n),
+        fill(NaN, pressure_rows(settings.pressure), n))
+end
+
+"""
+    training_data(cases, settings) -> TrainingData
+
+The training data of `cases` with their post-stall points, and with interpolated points
+where `interpolation_weight` is positive.
+"""
+function training_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings)
+    rng = StableRNG(settings.seed)
+    data = vcat(TrainingData(cases; settings.pressure),
+        post_stall_data(cases, settings, rng))
+    settings.interpolation_weight > 0 || return data
+    return vcat(data, interpolated_data(cases, settings, rng))
 end
 
 """
@@ -359,6 +452,57 @@ function held_out_errors(network::Network, cases::AbstractVector{MasureCase})
 end
 
 """
+    pressure_error(network, data) -> Float64
+
+Mean absolute error of the pressure coefficients over the stations of `data`.
+"""
+function pressure_error(network::Network, data::TrainingData)
+    output = network_output(network, data.inputs)[5:end, :]
+    return mean(filter(isfinite, abs.(output .- data.pressures)))
+end
+
+"""
+    largest_fall(values) -> Float64
+
+The largest amount by which `values` fall below an earlier entry; zero where they never do.
+"""
+function largest_fall(values)
+    peak, fall = -Inf, 0.0
+    for value in values
+        peak = max(peak, value)
+        fall = max(fall, peak - value)
+    end
+    return fall
+end
+
+"""
+    lift_wiggle(network, cases; low=-10, high=10, step=0.1) -> Vector{Float64}
+
+For each polar of `cases`, the largest fall of the network's `cl` on angles `step` [deg]
+apart between neighbouring converged CFD angles in [`low`, `high`] where the CFD's `cl`
+rises.
+"""
+function lift_wiggle(network::Network, cases::AbstractVector{MasureCase}; low = -10.0,
+        high = 10.0, step = 0.1)
+    falls = Float64[]
+    for polar in values(polars(cases))
+        attached = sort(filter(c -> converged(c) && low <= c.alpha <= high, polar);
+            by = c -> c.alpha)
+        length(attached) < 2 && continue
+        shape, Re = profile(first(attached)), first(attached).Re
+        fall = 0.0
+        for (left, right) in zip(attached[1:(end - 1)], attached[2:end])
+            right.cl > left.cl || continue
+            lift = [coefficients(shape, alpha, Re; network).cl
+                    for alpha in left.alpha:step:right.alpha]
+            fall = max(fall, largest_fall(lift))
+        end
+        push!(falls, fall)
+    end
+    return falls
+end
+
+"""
     largest_deviation(network, polar, angles, decay) -> NTuple{3}
 
 The largest absolute differences in `cl`, `ln cd` and `cm` between [`coefficients`](@ref)
@@ -394,6 +538,29 @@ function post_stall_deviation(network::Network, cases::AbstractVector{MasureCase
 end
 
 """
+    stall_difference(network, cases; step=0.1) -> NamedTuple
+
+For each polar of `cases`, the network's largest `cl` at positive angle on a grid `step`
+[deg] apart up to the last converged CFD angle, and its angle, minus the CFD's `cl_max` and
+stall angle [deg]: their medians, and the 90th percentiles of their magnitudes.
+"""
+function stall_difference(network::Network, cases::AbstractVector{MasureCase}; step = 0.1)
+    differences = NTuple{2, Float64}[]
+    for polar in values(polars(cases))
+        positive = filter(c -> converged(c) && c.alpha >= 0, polar)
+        length(positive) < 2 && continue
+        cfd_cl_max, peak = findmax(c -> c.cl, positive)
+        shape, Re = profile(first(positive)), first(positive).Re
+        angles = 0.0:step:maximum(c -> c.alpha, positive)
+        cl_max, i = findmax(alpha -> coefficients(shape, alpha, Re; network).cl, angles)
+        push!(differences, (cl_max - cfd_cl_max, angles[i] - positive[peak].alpha))
+    end
+    summary(k) = (median = median(getindex.(differences, k)),
+        p90 = quantile(abs.(getindex.(differences, k)), 0.9))
+    return (cl_max = summary(1), alpha = summary(2), n = length(differences))
+end
+
+"""
     training_cases(root) -> Vector{MasureCase}
 
 Every case except the flat profiles the generator substitutes when `kappa < t/2`.
@@ -421,10 +588,22 @@ function print_errors(label, errors)
         label, errors.cl, errors.cd, errors.log_cd, errors.cm, errors.convergence, errors.n)
 end
 
+function print_wiggle(label, falls)
+    @printf("%-28s lift falls between rising CFD angles > 0.005 / 0.02: %d / %d  \
+             mean %.4f  (%d polars)\n", label, count(>(0.005), falls),
+        count(>(0.02), falls), mean(falls), length(falls))
+end
+
 function print_deviation(label, deviation)
     @printf("%-28s post-stall deviation median / p90: cl %.3f / %.3f  ln cd %.3f / %.3f  \
              cm %.3f / %.3f  (%d polars)\n", label, deviation.cl..., deviation.log_cd...,
         deviation.cm..., deviation.n)
+end
+
+function print_stall(label, stall)
+    @printf("%-28s network - CFD median / |p90|: cl_max %+.3f / %.3f  \
+             stall angle %+.1f / %.1f deg  (%d polars)\n", label, stall.cl_max...,
+        stall.alpha..., stall.n)
 end
 
 function main(output_dir = joinpath(@__DIR__, "..", "output");
@@ -438,9 +617,8 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
     report(epoch, network) = print_errors("epoch $epoch validation",
         held_out_errors(network, validation))
     training = in_set(:train)
-    data = vcat(TrainingData(training; settings.pressure),
-        post_stall_data(training, settings, StableRNG(settings.seed)))
-    seconds = @elapsed network = train(data, settings; every_100_epochs = report)
+    seconds = @elapsed network = train(training_data(training, settings), settings;
+        every_100_epochs = report)
     write_network(joinpath(output_dir, "network.toml"), network)
     @printf("trained %s in %.0f s\n", settings.hidden, seconds)
     for set in (:train, :validation, :test)
@@ -449,7 +627,11 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
             print_errors("$set Re=$Re", held_out_errors(network, cases_at_Re))
         end
         print_errors("$set", held_out_errors(network, in_set(set)))
+        settings.pressure && @printf("%-28s cp %.4f\n", set,
+            pressure_error(network, TrainingData(in_set(set); pressure = true)))
+        print_wiggle("$set", lift_wiggle(network, in_set(set)))
         print_deviation("$set", post_stall_deviation(network, in_set(set), settings))
+        print_stall("$set", stall_difference(network, in_set(set)))
     end
     return network
 end

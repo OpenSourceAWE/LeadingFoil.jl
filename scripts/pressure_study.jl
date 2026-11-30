@@ -13,20 +13,6 @@ function epoch_seconds(data, settings; epochs = 10)
     return @elapsed(train(data, TrainingSettings(settings; epochs))) / epochs
 end
 
-TrainingSettings(settings::TrainingSettings; changes...) = TrainingSettings(;
-    (name => getfield(settings, name) for name in fieldnames(TrainingSettings))...,
-    changes...)
-
-"""
-    pressure_error(network, data) -> Float64
-
-Mean absolute error of the pressure coefficients over the stations of `data`.
-"""
-function pressure_error(network, data)
-    output = network_output(network, data.inputs)[5:end, :]
-    return mean(filter(isfinite, abs.(output .- data.pressures)))
-end
-
 function study(output_dir = joinpath(@__DIR__, "..", "output", "pressure_study"))
     mkpath(output_dir)
     cases = training_cases()
@@ -36,8 +22,7 @@ function study(output_dir = joinpath(@__DIR__, "..", "output", "pressure_study")
     log = open(joinpath(output_dir, "log.txt"), "w")
     log_lock = ReentrantLock()
     say(line) = lock(() -> (println(log, line); flush(log)), log_lock)
-    data = Dict(pressure => vcat(TrainingData(train_cases; pressure),
-        post_stall_data(train_cases, TrainingSettings(; pressure), StableRNG(1)))
+    data = Dict(pressure => training_data(train_cases, TrainingSettings(; pressure))
                 for pressure in (false, true))
     test_pressure = TrainingData(test; pressure = true)
     seconds = Dict(pressure => epoch_seconds(data[pressure], TrainingSettings(; pressure))
