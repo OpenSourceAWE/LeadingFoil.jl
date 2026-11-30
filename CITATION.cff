@@ -4,8 +4,10 @@ title: LeadingFoil.jl
 abstract: "Smooth, differentiable aerodynamic coefficients and surface pressure of leading-edge-inflatable kite profiles from a small neural network trained on CFD data."
 type: software
 authors:
-  - name: OpenSourceAWE contributors
+  - family-names: van de Lint
+    given-names: Bart
 repository-code: "https://github.com/OpenSourceAWE/LeadingFoil.jl"
+license: AGPL-3.0-or-later
 version: 0.1.0
 references:
   - type: thesis

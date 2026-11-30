@@ -1,3 +1,0 @@
-Copyright (c) 2026 Delft University of Technology. All rights reserved.
-
-The trained network weights in data/network.toml are the property of Delft University of Technology. No licence to use, copy, modify or distribute them is granted by this repository.

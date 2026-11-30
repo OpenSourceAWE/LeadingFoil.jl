@@ -1,6 +1,6 @@
 name = "LeadingFoil"
 uuid = "3263ae4e-5c43-4144-9fe6-f32cc2ebbc5a"
-authors = ["OpenSourceAWE contributors"]
+authors = ["Bart van de Lint"]
 version = "0.1.0"
 
 [deps]

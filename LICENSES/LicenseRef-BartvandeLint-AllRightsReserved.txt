@@ -1,0 +1,5 @@
+Copyright (c) 2026 Bart van de Lint. All rights reserved.
+
+The trained network weights in data/network.toml are the property of Bart van de Lint. No licence to use, copy, modify or distribute them is granted by this repository.
+
+The weights are trained on the CFD data of K. R. G. Masure's MSc thesis (Delft University of Technology, 2025). They are not to be published without the agreement of the owners of that data.

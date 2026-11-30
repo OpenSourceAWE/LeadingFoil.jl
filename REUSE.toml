@@ -2,10 +2,10 @@ version = 1
 
 [[annotations]]
 path = ["**"]
-SPDX-FileCopyrightText = "2026 OpenSourceAWE contributors"
-SPDX-License-Identifier = "MIT"
+SPDX-FileCopyrightText = "2026 Bart van de Lint"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 [[annotations]]
 path = "data/network.toml"
-SPDX-FileCopyrightText = "2026 Delft University of Technology"
-SPDX-License-Identifier = "LicenseRef-TUDelft-AllRightsReserved"
+SPDX-FileCopyrightText = "2026 Bart van de Lint"
+SPDX-License-Identifier = "LicenseRef-BartvandeLint-AllRightsReserved"
