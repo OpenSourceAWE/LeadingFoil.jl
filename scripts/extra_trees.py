@@ -7,6 +7,8 @@ cases.csv, with Masure's pipeline and hyperparameters, and writes its prediction
 test cases to extra_trees_test.csv and, when given, for the points of query.csv (columns
 Re,t,eta,kappa,delta,lambda,phi,alpha) to extra_trees_query.csv. Needs numpy and
 scikit-learn.
+
+Masure's thesis, which this regression comes from, is cited in masure_data.jl.
 """
 
 import csv

@@ -1,3 +1,5 @@
+This licence covers the LeadingFoil.jl source code and documentation. It does not cover the trained network weights in data/network.toml, which are the property of Delft University of Technology, all rights reserved; see LICENSES/LicenseRef-TUDelft-AllRightsReserved.txt.
+
 MIT License
 
 Copyright (c) 2026 OpenSourceAWE contributors

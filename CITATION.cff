@@ -1,0 +1,39 @@
+cff-version: 1.2.0
+message: "If you use LeadingFoil.jl, please cite it and the works its training data comes from."
+title: LeadingFoil.jl
+abstract: "Smooth, differentiable aerodynamic coefficients and surface pressure of leading-edge-inflatable kite profiles from a small neural network trained on CFD data."
+type: software
+authors:
+  - name: OpenSourceAWE contributors
+repository-code: "https://github.com/OpenSourceAWE/LeadingFoil.jl"
+version: 0.1.0
+references:
+  - type: thesis
+    title: Regression Model of Leading Edge Inflatable Kite Profile Aerodynamics
+    authors:
+      - family-names: Masure
+        given-names: K. R. G.
+    thesis-type: MSc thesis
+    institution:
+      name: Delft University of Technology
+    year: 2025
+    url: "https://resolver.tudelft.nl/uuid:865d59fc-ccff-462e-9bac-e81725f1c0c9"
+    notes: "Source of the CFD dataset LeadingFoil is trained on and of the Extra-Trees regression it is compared with."
+  - type: article
+    title: Computational aerodynamics for soft-wing kite design
+    authors:
+      - family-names: Poland
+        given-names: J. A. W.
+      - family-names: Masure
+        given-names: K. R. G.
+      - family-names: Cayon
+        given-names: O.
+      - family-names: Schmehl
+        given-names: R.
+    journal: Wind Energy Science
+    volume: 11
+    issue: 11
+    start: 4147
+    end: 4178
+    year: 2026
+    doi: 10.5194/wes-11-4147-2026
