@@ -1,6 +1,6 @@
 #!/bin/bash -eu
-# SPDX-FileCopyrightText: 2026 OpenSourceAWE contributors
-# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 Bart van de Lint
+# SPDX-License-Identifier: LGPL-3.0-only
 # Updates every package and writes the resolved manifest to the tracked default.
 
 cd "$(dirname "$0")/.."
