@@ -2,8 +2,15 @@
     LeadingFoil
 
 Smooth, differentiable aerodynamic coefficients and surface pressure of
-leading-edge-inflatable kite profiles from a small neural network trained on Masure's CFD
-data.
+leading-edge-inflatable kite profiles from a small neural network trained on the CFD
+data of
+
+- Masure, K. R. G.: Regression Model of Leading Edge Inflatable Kite Profile
+  Aerodynamics. MSc thesis, TU Delft, 2025.
+  <https://resolver.tudelft.nl/uuid:865d59fc-ccff-462e-9bac-e81725f1c0c9>
+- Poland, J. A. W., Masure, K. R. G., Cayon, O., Schmehl, R.: Computational
+  aerodynamics for soft-wing kite design. Wind Energy Science 11(11), 4147-4178, 2026.
+  <https://doi.org/10.5194/wes-11-4147-2026>
 """
 module LeadingFoil
 

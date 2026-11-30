@@ -1,8 +1,8 @@
 """
     LEIProfile(; t, eta, kappa, delta, lambda, phi=0.65)
 
-Shape of a leading-edge-inflatable kite profile in the parameters of Masure's profile
-generator, all relative to the chord except `delta`.
+Shape of a leading-edge-inflatable kite profile in the parameters of the profile
+generator of Masure's MSc thesis (TU Delft, 2025), all relative to the chord except `delta`.
 """
 Base.@kwdef struct LEIProfile{T <: Real}
     "tube diameter [-]"

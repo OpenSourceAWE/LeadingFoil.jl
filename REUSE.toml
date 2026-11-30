@@ -4,3 +4,8 @@ version = 1
 path = ["**"]
 SPDX-FileCopyrightText = "2026 OpenSourceAWE contributors"
 SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "data/network.toml"
+SPDX-FileCopyrightText = "2026 Delft University of Technology"
+SPDX-License-Identifier = "LicenseRef-TUDelft-AllRightsReserved"
