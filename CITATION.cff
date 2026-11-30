@@ -7,7 +7,7 @@ authors:
   - family-names: van de Lint
     given-names: Bart
 repository-code: "https://github.com/OpenSourceAWE/LeadingFoil.jl"
-license: AGPL-3.0-or-later
+license: LGPL-3.0-only
 version: 0.1.0
 references:
   - type: thesis

@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Code and docs are licensed AGPL-3.0-or-later instead of MIT, copyright Bart van de Lint. The trained weights are his, all rights reserved, and not to be published without the agreement of the owners of the CFD data they are trained on.
+- Code and docs are licensed LGPL-3.0-only instead of MIT, copyright Bart van de Lint. The trained weights are his, all rights reserved, and not to be published without the agreement of the owners of the CFD data they are trained on.
 
 ### Added
 
