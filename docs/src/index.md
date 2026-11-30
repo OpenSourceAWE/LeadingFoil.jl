@@ -24,3 +24,13 @@ The shape parameters carry the names of VortexStepMethod.jl's geometry YAML: tub
 | `Re` | 1e6 to 2e7 |
 
 Outside these ranges `confidence` decays towards zero. Past the CFD's angles of attack the network was trained on [`post_stall_coefficients`](@ref), joined to each profile's last converged CFD values, and follows it closely far past stall.
+
+## Pressure distribution
+
+For coupling with a structural model, [`pressure_distribution`](@ref) gives the pressure coefficient along the surface instead of only the section totals: on the tube at the angles [`TUBE_ANGLES`](@ref), on the upper and lower canopy faces at the chordwise positions [`CANOPY_X`](@ref), and the load across the single-skin canopy, lower face minus upper face.
+
+```julia
+(; tube, upper, lower, load, confidence) = pressure_distribution(profile, 6.0, 5e6)
+```
+
+Tube angles run from the leading edge, positive over the top of the tube and negative under it, continuing past -180° round its rear to where the lower canopy face joins it. Which stations lie on the surface depends on the shape: where the canopy leaves the tube is the structural model's geometry, and a station beyond the end of a surface holds the value at that end. The same network gives the coefficients and the pressure. Integrated on the profile's shape, the pressure gives back the lift and moment `coefficients` returns: on held-out CFD shapes within 0.007 in lift and 0.0014 in moment for half the cases, and within 0.021 and 0.004 for nine in ten. The pressure is learned from the CFD alone, so past its angles of attack it is not trained and only `coefficients` holds. Skin friction is not returned; it carries most of the drag but little of the lift and moment.

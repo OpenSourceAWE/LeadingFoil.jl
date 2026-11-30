@@ -29,6 +29,10 @@ Base.@kwdef struct TrainingSettings
     output_weights::Vector{Float64} = [1.0, 3.0, 1.0]
     "weight of the convergence cross-entropy against the coefficient losses"
     confidence_weight::Float64 = 0.05
+    "whether the network also learns the surface pressure at the stations"
+    pressure::Bool = true
+    "weight of all pressure outputs together against the coefficient losses"
+    pressure_weight::Float64 = 1.0
     "angle [deg] between the CFD's last angle of attack and the first post-stall point"
     post_stall_gap::Float64 = 4.0
     "angle [deg] over which a post-stall curve's offset to the last CFD values decays by e"
@@ -86,24 +90,41 @@ profile(case::MasureCase) = LEIProfile(case.t, case.eta, case.kappa, case.delta,
     TrainingData
 
 Network inputs, coefficient targets, their loss weights (zero where a sample has no
-targets) and convergence labels, one column or entry per sample.
+targets), convergence labels and pressure targets at the stations, one column or entry
+per sample; `NaN` marks a missing target.
 """
 struct TrainingData
     inputs::Matrix{Float64}
     targets::Matrix{Float64}
     weights::Vector{Float64}
     converged::BitVector
+    pressures::Matrix{Float64}
 end
 
-function TrainingData(cases::AbstractVector{MasureCase})
+"""
+    TrainingData(cases; pressure=false)
+
+The training data of `cases`, with their pressure at the stations when `pressure`.
+"""
+function TrainingData(cases::AbstractVector{MasureCase}; pressure = false)
     inputs = reduce(hcat, [network_input(profile(c), c.alpha, c.Re) for c in cases])
     targets = reduce(hcat,
         [converged(c) ? network_target(c.cl, c.cd, c.cm) : fill(NaN, 3) for c in cases])
-    return TrainingData(inputs, targets, Float64.(converged.(cases)), converged.(cases))
+    pressures = fill(NaN, pressure_rows(pressure), length(cases))
+    if pressure
+        Threads.@threads for i in findall(converged, cases)
+            pressures[:, i] = pressure_targets(cases[i])
+        end
+    end
+    return TrainingData(inputs, targets, Float64.(converged.(cases)), converged.(cases),
+        pressures)
 end
 
+pressure_rows(pressure::Bool) = pressure ? LeadingFoil.PRESSURE_OUTPUTS : 0
+
 Base.vcat(a::TrainingData, b::TrainingData) = TrainingData([a.inputs b.inputs],
-    [a.targets b.targets], [a.weights; b.weights], [a.converged; b.converged])
+    [a.targets b.targets], [a.weights; b.weights], [a.converged; b.converged],
+    [a.pressures b.pressures])
 
 """
     joined_post_stall(alpha, polar, decay) -> [cl, ln cd, cm]
@@ -144,7 +165,7 @@ end
     post_stall_data(cases, settings, rng) -> TrainingData
 
 Training points past the CFD of every polar in `cases` with a converged case, on Truong's
-model joined to that polar, labelled not converged.
+model joined to that polar, labelled not converged and without pressure targets.
 """
 function post_stall_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings,
         rng::AbstractRNG)
@@ -161,25 +182,38 @@ function post_stall_data(cases::AbstractVector{MasureCase}, settings::TrainingSe
     end
     n = length(inputs)
     return TrainingData(reduce(hcat, inputs), reduce(hcat, targets),
-        fill(settings.post_stall_weight, n), falses(n))
+        fill(settings.post_stall_weight, n), falses(n),
+        fill(NaN, pressure_rows(settings.pressure), n))
+end
+
+"""
+    finite_mean_std(values) -> (mean, std)
+
+Mean and standard deviation of each row of `values` over its finite entries.
+"""
+function finite_mean_std(values::AbstractMatrix)
+    rows = [filter(isfinite, row) for row in eachrow(values)]
+    return mean.(rows), std.(rows)
 end
 
 """
     Network(hidden, data, rng)
 
 A network with Glorot-uniform weights, zero biases and the `hidden` layer widths,
-normalising inputs and coefficient outputs by the mean and standard deviation of `data`.
+normalising inputs, coefficient and pressure outputs by the mean and standard deviation
+of `data`, the coefficients over its converged cases.
 """
 function LeadingFoil.Network(hidden::AbstractVector{<:Integer}, data::TrainingData,
         rng::AbstractRNG)
-    layer_sizes = [size(data.inputs, 1); hidden; 4]
+    layer_sizes = [size(data.inputs, 1); hidden; 4 + size(data.pressures, 1)]
     pairs = zip(layer_sizes[1:(end - 1)], layer_sizes[2:end])
     weights = [sqrt(6 / (n_in + n_out)) .* (2 .* rand(rng, n_out, n_in) .- 1)
                for (n_in, n_out) in pairs]
-    targets = data.targets[:, data.converged]
+    target_mean, target_scale = finite_mean_std(data.targets[:, data.converged])
+    pressure_mean, pressure_scale = finite_mean_std(data.pressures)
     return Network(weights, [zeros(n_out) for (_, n_out) in pairs],
         vec(mean(data.inputs; dims = 2)), vec(std(data.inputs; dims = 2)),
-        [vec(mean(targets; dims = 2)); 0.0], [vec(std(targets; dims = 2)); 1.0])
+        [target_mean; 0.0; pressure_mean], [target_scale; 1.0; pressure_scale])
 end
 
 """
@@ -190,7 +224,9 @@ end
 function normalised(data::TrainingData, network::Network)
     inputs = (data.inputs .- network.input_mean) ./ network.input_scale
     targets = (data.targets .- network.output_mean[1:3]) ./ network.output_scale[1:3]
-    return TrainingData(inputs, targets, data.weights, data.converged)
+    pressures = (data.pressures .- network.output_mean[5:end]) ./
+                network.output_scale[5:end]
+    return TrainingData(inputs, targets, data.weights, data.converged, pressures)
 end
 
 huber(x, delta) = abs(x) <= delta ? x^2 / 2 : delta * (abs(x) - delta / 2)
@@ -200,8 +236,9 @@ swish_slope(z) = (s = sigmoid(z); s * (1 + z * (1 - s)))
 """
     loss_and_slope(output, data, columns, settings) -> (loss, d loss / d output)
 
-Weighted Huber loss on the normalised coefficient outputs of samples with targets plus the
-weighted cross-entropy of the convergence logit, averaged over the batch.
+Weighted Huber loss on the normalised coefficient outputs of samples with targets and on
+the pressure outputs where they have targets, plus the weighted cross-entropy of the
+convergence logit, averaged over the batch.
 """
 function loss_and_slope(output, data::TrainingData, columns, settings::TrainingSettings)
     slope = zero(output)
@@ -215,6 +252,14 @@ function loss_and_slope(output, data::TrainingData, columns, settings::TrainingS
                 loss += weight * huber(error, settings.huber_delta)
                 slope[k, j] = weight * huber_slope(error, settings.huber_delta)
             end
+        end
+        n_pressure = size(data.pressures, 1)
+        for k in 1:n_pressure
+            error = output[4 + k, j] - data.pressures[k, column]
+            isfinite(error) || continue
+            weight = settings.pressure_weight / (n_pressure * n)
+            loss += weight * huber(error, settings.huber_delta)
+            slope[4 + k, j] = weight * huber_slope(error, settings.huber_delta)
         end
         label = data.converged[column]
         logit = output[4, j]
@@ -393,7 +438,7 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
     report(epoch, network) = print_errors("epoch $epoch validation",
         held_out_errors(network, validation))
     training = in_set(:train)
-    data = vcat(TrainingData(training),
+    data = vcat(TrainingData(training; settings.pressure),
         post_stall_data(training, settings, StableRNG(settings.seed)))
     seconds = @elapsed network = train(data, settings; every_100_epochs = report)
     write_network(joinpath(output_dir, "network.toml"), network)

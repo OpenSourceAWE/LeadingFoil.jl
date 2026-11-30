@@ -1,3 +1,5 @@
+using LeadingFoil, Statistics
+
 """
     MasureCase
 
@@ -33,6 +35,10 @@ struct MasureCase
     iterations::Int
     "largest y+ on the wall [-]"
     yplus_max::Float64
+    "folder of its results table, holding its `OF_Cp` and `OF_Cf` surface files"
+    folder::String
+    "name of its surface files: Reynolds number and configuration string"
+    name::String
 end
 
 """
@@ -66,7 +72,8 @@ function read_results(file::AbstractString)
         shape = parse_config(columns[2])
         push!(cases, MasureCase(number(1), shape.t, shape.eta, shape.kappa, shape.delta,
             shape.lambda, shape.phi, shape.alpha, number(5), number(3), number(7),
-            number(21), number(22), number(23), parse(Int, columns[24]), number(25)))
+            number(21), number(22), number(23), parse(Int, columns[24]), number(25),
+            dirname(file), "Re$(columns[1])_$(columns[2])"))
     end
     return cases
 end
@@ -84,4 +91,109 @@ function read_masure(root::AbstractString = "/home/agent/data/masure_cfd")
         append!(cases, read_results(joinpath(folder, "CFD_profile_results.dat")))
     end
     return cases
+end
+
+"""
+    read_surface(file) -> Matrix
+
+The `x`, `y` and value columns of one `OF_Cp` or `OF_Cf` file, one row per point, in the
+order the points follow the profile's contour.
+"""
+read_surface(file::AbstractString) =
+    reduce(vcat, [parse.(Float64, split(line))' for line in eachline(file)
+                  if !startswith(line, '#') && !isempty(strip(line))])
+
+"""
+    on_tube(x, y, t)
+
+Whether the point lies on the tube, a circle of diameter `t` touching the leading edge at
+the origin.
+"""
+on_tube(x, y, t) = abs(hypot(x - t / 2, y) - t / 2) < 0.02t
+
+"""
+    unwrapped_tube_angles(x, y, t)
+
+Angles [deg] around the tube of points that follow its contour, zero at the leading edge
+and positive over its top, continuing past -180 round its rear.
+"""
+function unwrapped_tube_angles(x, y, t)
+    angles = atand.(y, t / 2 .- x)
+    for i in 2:length(angles)
+        angles[i] -= 360 * round((angles[i] - angles[i - 1]) / 360)
+    end
+    return angles .- 360 * round(angles[argmin(x)] / 360)
+end
+
+"""
+    longest_cyclic_run(mask) -> Vector{Int}
+
+Indices of the longest run of `true` in `mask`, read as a ring.
+"""
+function longest_cyclic_run(mask::AbstractVector{Bool})
+    n = length(mask)
+    start = findfirst(!, mask)
+    start === nothing && return collect(1:n)
+    best_end, best_length, run_length = start, 0, 0
+    for k in 1:n
+        i = mod1(start + k, n)
+        run_length = mask[i] ? run_length + 1 : 0
+        run_length > best_length && ((best_end, best_length) = (i, run_length))
+    end
+    return [mod1(best_end - k, n) for k in (best_length - 1):-1:0]
+end
+
+"""
+    surface_parts(points, t) -> (tube, upper, lower)
+
+Indices of the contour-ordered `points` on the tube and on the upper and lower canopy
+faces, the faces each from the tube to the trailing edge.
+"""
+function surface_parts(points::AbstractMatrix, t)
+    x, y = points[:, 1], points[:, 2]
+    tube = longest_cyclic_run(on_tube.(x, y, t))
+    canopy = [mod1(tube[end] + k, length(x)) for k in 1:(length(x) - length(tube))]
+    trailing_edge = argmax(x[canopy])
+    leaving, returning = canopy[1:trailing_edge], reverse(canopy[trailing_edge:end])
+    angles = unwrapped_tube_angles(x[tube], y[tube], t)
+    return angles[end] > angles[1] ? (tube, leaving, returning) :
+           (tube, returning, leaving)
+end
+
+"""
+    interpolate_stations(coordinate, value, stations)
+
+`value` interpolated linearly in `coordinate` at each station and held at the end values
+beyond the points; `NaN` without points.
+"""
+function interpolate_stations(coordinate, value, stations)
+    isempty(coordinate) && return fill(NaN, length(stations))
+    order = sortperm(coordinate)
+    coordinate, value = coordinate[order], value[order]
+    return map(stations) do station
+        station <= coordinate[1] && return value[1]
+        station >= coordinate[end] && return value[end]
+        i = searchsortedlast(coordinate, station)
+        weight = (station - coordinate[i]) / (coordinate[i + 1] - coordinate[i])
+        return isfinite(weight) ? value[i] + weight * (value[i + 1] - value[i]) : value[i]
+    end
+end
+
+"""
+    pressure_targets(case) -> Vector
+
+The pressure coefficients of `case` at `LeadingFoil.TUBE_ANGLES` and at
+`LeadingFoil.CANOPY_X` on the upper and then the lower canopy face, all `NaN` where the
+CFD wrote no pressure file for it.
+"""
+function pressure_targets(case::MasureCase)
+    file = joinpath(case.folder, "OF_Cp", "cp_$(case.name).dat")
+    isfile(file) || return fill(NaN, LeadingFoil.PRESSURE_OUTPUTS)
+    points = read_surface(file)
+    x, y, cp = eachcol(points)
+    tube, upper, lower = surface_parts(points, case.t)
+    return [interpolate_stations(unwrapped_tube_angles(x[tube], y[tube], case.t), cp[tube],
+                LeadingFoil.TUBE_ANGLES)
+            interpolate_stations(x[upper], cp[upper], LeadingFoil.CANOPY_X)
+            interpolate_stations(x[lower], cp[lower], LeadingFoil.CANOPY_X)]
 end
