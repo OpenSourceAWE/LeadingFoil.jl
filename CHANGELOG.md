@@ -6,6 +6,7 @@
 
 - The first `coefficients` and `pressure_distribution` call with `Float64` arguments in a session takes well under a millisecond instead of about 0.35 s of compilation: both are compiled when the package is precompiled, which takes about a second longer.
 - Everything in the package, the trained weights in `data/network.toml` included, is licensed LGPL-3.0-only instead of MIT, copyright Bart van de Lint. The profile generator ported from Vortex-Step-Method is under both, keeping its MIT notice.
+- `scripts/train.jl` takes its gradients by automatic differentiation of a loss written on the package's own forward pass (Zygote through DifferentiationInterface.jl, AdamW from Optimisers.jl) instead of hand-written backpropagation. It trains the same network, step for step; the shipped weights are unchanged.
 
 ### Added
 

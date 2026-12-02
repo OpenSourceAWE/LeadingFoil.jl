@@ -4,9 +4,10 @@
 include("masure_data.jl")
 
 using LeadingFoil
-using LeadingFoil: Network, affine, activation, network_input, network_target,
-                   network_output, normalised_output, write_network, sigmoid
-using LinearAlgebra, Printf, Random, StableRNGs, Statistics
+using LeadingFoil: Network, network_input, network_target, network_output,
+                   normalised_output, write_network
+using DifferentiationInterface, Printf, Random, StableRNGs, Statistics
+import Optimisers, Zygote
 
 """
     TrainingSettings
@@ -310,120 +311,87 @@ function LeadingFoil.Network(hidden::AbstractVector{<:Integer}, data::TrainingDa
 end
 
 """
-    normalised(data, network) -> TrainingData
+    NormalisedData
 
-`data` with its inputs and targets normalised as `network` normalises them.
+Inputs and targets of every network output normalised as a network normalises them, one
+column per sample, with the weight of each target's Huber loss: zero where the target is
+missing. The convergence row holds the label and no Huber weight.
 """
-function normalised(data::TrainingData, network::Network)
+struct NormalisedData
+    inputs::Matrix{Float64}
+    targets::Matrix{Float64}
+    huber_weights::Matrix{Float64}
+end
+
+"""
+    NormalisedData(data, network, settings)
+
+`data` normalised as `network` normalises it, with the loss weights of `settings`.
+"""
+function NormalisedData(data::TrainingData, network::Network, settings::TrainingSettings)
+    n_pressure, n_samples = size(data.pressures)
+    targets = ([data.targets; data.converged'; data.pressures] .- network.output_mean) ./
+              network.output_scale
+    huber_weights = [settings.output_weights * data.weights'; zeros(1, n_samples);
+                     fill(settings.pressure_weight / n_pressure, n_pressure, n_samples)]
+    missing_target = .!isfinite.(targets)
+    huber_weights[missing_target] .= 0
+    targets[missing_target] .= 0
     inputs = (data.inputs .- network.input_mean) ./ network.input_scale
-    targets = (data.targets .- network.output_mean[1:3]) ./ network.output_scale[1:3]
-    pressures = (data.pressures .- network.output_mean[5:end]) ./
-                network.output_scale[5:end]
-    return TrainingData(inputs, targets, data.weights, data.converged, pressures)
+    return NormalisedData(inputs, targets, huber_weights)
 end
 
 huber(x, delta) = abs(x) <= delta ? x^2 / 2 : delta * (abs(x) - delta / 2)
-huber_slope(x, delta) = clamp(x, -delta, delta)
-swish_slope(z) = (s = sigmoid(z); s * (1 + z * (1 - s)))
+cross_entropy(logit, label) = max(logit, 0) - logit * label + log1p(exp(-abs(logit)))
 
 """
-    loss_and_slope(output, data, columns, settings) -> (loss, d loss / d output)
+    batch_loss(network, batch, settings)
 
-Weighted Huber loss on the normalised coefficient outputs of samples with targets and on
-the pressure outputs where they have targets, plus the weighted cross-entropy of the
-convergence logit, averaged over the batch.
+Mean over the samples of `batch` of the weighted Huber losses of the outputs of `network`,
+plus the weighted cross-entropy of its convergence logit.
 """
-function loss_and_slope(output, data::TrainingData, columns, settings::TrainingSettings)
-    slope = zero(output)
-    loss = 0.0
-    n = length(columns)
-    for (j, column) in enumerate(columns)
-        if data.weights[column] > 0
-            for k in 1:3
-                error = output[k, j] - data.targets[k, column]
-                weight = settings.output_weights[k] * data.weights[column] / n
-                loss += weight * huber(error, settings.huber_delta)
-                slope[k, j] = weight * huber_slope(error, settings.huber_delta)
-            end
-        end
-        n_pressure = size(data.pressures, 1)
-        for k in 1:n_pressure
-            error = output[4 + k, j] - data.pressures[k, column]
-            isfinite(error) || continue
-            weight = settings.pressure_weight / (n_pressure * n)
-            loss += weight * huber(error, settings.huber_delta)
-            slope[4 + k, j] = weight * huber_slope(error, settings.huber_delta)
-        end
-        label = data.converged[column]
-        logit = output[4, j]
-        loss += settings.confidence_weight *
-                (max(logit, 0) - logit * label + log1p(exp(-abs(logit)))) / n
-        slope[4, j] = settings.confidence_weight * (sigmoid(logit) - label) / n
-    end
-    return loss, slope
+function batch_loss(network::Network, batch::NormalisedData, settings::TrainingSettings)
+    output = normalised_output(network, batch.inputs)
+    errors = output .- batch.targets
+    huber_loss = sum(batch.huber_weights .* huber.(errors, settings.huber_delta))
+    convergence_loss = sum(cross_entropy.(output[4, :], batch.targets[4, :]))
+    return (huber_loss + settings.confidence_weight * convergence_loss) / size(output, 2)
 end
 
 """
-    gradient!(gradients, network, data, columns, settings) -> loss
+    getindex(data::NormalisedData, columns)
 
-Back-propagates the batch loss of normalised `data` into `gradients`, a network of the
-same shape.
+The samples of `data` in `columns`.
 """
-function gradient!(gradients::Network, network::Network, data::TrainingData, columns,
-        settings::TrainingSettings)
-    activations = [data.inputs[:, columns]]
-    affine_outputs = Matrix{Float64}[]
-    for i in eachindex(network.weights)
-        push!(affine_outputs, affine(network, i, activations[end]))
-        push!(activations, activation(network, i, affine_outputs[end]))
-    end
-    loss, slope = loss_and_slope(activations[end], data, columns, settings)
-    for i in reverse(eachindex(network.weights))
-        i < length(network.weights) && (slope .*= swish_slope.(affine_outputs[i]))
-        mul!(gradients.weights[i], slope, activations[i]')
-        gradients.biases[i] .= vec(sum(slope; dims = 2))
-        slope = network.weights[i]' * slope
-    end
-    return loss
-end
-
-parameters(network::Network) = [network.weights; network.biases]
+Base.getindex(data::NormalisedData, columns) = NormalisedData(data.inputs[:, columns],
+    data.targets[:, columns], data.huber_weights[:, columns])
 
 """
     train(data, settings; every_100_epochs = (epoch, network) -> nothing) -> Network
 
-Trains a network on `data` with AdamW and a cosine learning-rate decay, calling
-`every_100_epochs` with the network so far.
+Trains a network on `data` with AdamW and a cosine learning-rate decay, its gradients
+by Zygote, calling `every_100_epochs` with the network so far.
 """
 function train(training_data::TrainingData, settings::TrainingSettings;
         every_100_epochs = (epoch, network) -> nothing)
     rng = StableRNG(settings.seed)
     network = Network(settings.hidden, training_data, rng)
-    gradients = Network(settings.hidden, training_data, rng)
-    data = normalised(training_data, network)
-    first_moments = zero.(parameters(network))
-    second_moments = zero.(parameters(network))
-    beta1, beta2 = 0.9, 0.999
+    data = NormalisedData(training_data, network, settings)
+    # the normalisation gets no gradient, so the optimiser leaves it as it is
+    optimiser = Optimisers.setup(Optimisers.AdamW(settings.initial_rate, (0.9, 0.999),
+        settings.weight_decay), network)
     n_samples = size(data.inputs, 2)
-    batches_per_epoch = cld(n_samples, settings.batch_size)
-    total_steps = settings.epochs * batches_per_epoch
+    total_steps = settings.epochs * cld(n_samples, settings.batch_size)
     step = 0
     for epoch in 1:settings.epochs
-        order = randperm(rng, n_samples)
-        for batch in Iterators.partition(order, settings.batch_size)
+        for batch in Iterators.partition(randperm(rng, n_samples), settings.batch_size)
             step += 1
-            gradient!(gradients, network, data, batch, settings)
-            progress = step / total_steps
+            slopes = gradient(batch_loss, AutoZygote(), network, Constant(data[batch]),
+                Constant(settings))
             rate = settings.final_rate + (settings.initial_rate - settings.final_rate) *
-                                         (1 + cospi(progress)) / 2
-            for (value, slope, m, v) in zip(parameters(network), parameters(gradients),
-                first_moments, second_moments)
-                @. m = beta1 * m + (1 - beta1) * slope
-                @. v = beta2 * v + (1 - beta2) * slope^2
-                @. value -= rate * ((m / (1 - beta1^step)) /
-                                    (sqrt(v / (1 - beta2^step)) + 1e-8) +
-                                    settings.weight_decay * value)
-            end
+                                         (1 + cospi(step / total_steps)) / 2
+            Optimisers.adjust!(optimiser, rate)
+            optimiser, network = Optimisers.update!(optimiser, network, slopes)
         end
         epoch % 100 == 0 && every_100_epochs(epoch, network)
     end
