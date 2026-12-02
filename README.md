@@ -55,4 +55,4 @@ The dataset will be available from this Zenodo deposit, so anyone can retrain th
 
 ## Licence
 
-LGPL-3.0-only, copyright Bart van de Lint, the trained weights included.
+LGPL-3.0-only, copyright Bart van de Lint, the trained weights included. The profile generator in [`src/shape.jl`](src/shape.jl) is ported from [Vortex-Step-Method](https://github.com/awegroup/Vortex-Step-Method) and also stays under its MIT licence, copyright Oriol Cayon, Jelle Poland and TU Delft.

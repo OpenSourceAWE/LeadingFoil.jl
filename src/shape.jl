@@ -1,3 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Bart van de Lint
+# SPDX-FileCopyrightText: 2022 Oriol Cayon, TU Delft
+# SPDX-FileCopyrightText: 2024 Oriol Cayon, Jelle Poland, TU Delft
+# SPDX-License-Identifier: LGPL-3.0-only AND MIT
+
 """
     cubic_bezier(p0, p1, p2, p3, n) -> Matrix
 
