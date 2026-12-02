@@ -104,6 +104,29 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
         @test stagnation(12.0) < stagnation(0.0)
     end
 
+    @testset "profile shape: canopy from the tube to the trailing edge over (eta, kappa)" begin
+        (; tube, canopy) = profile_coordinates(PROFILE)
+        radius = PROFILE.t / 2
+        @test all(hypot.(tube[:, 1] .- radius, tube[:, 2]) .≈ radius)
+        @test minimum(tube[:, 1]) ≈ 0 atol = 1e-4
+        @test hypot(canopy[1, 1] - radius, canopy[1, 2]) ≈ radius
+        @test canopy[end, :] ≈ [1, 0]
+        peak = argmax(canopy[:, 2])
+        @test canopy[peak, 2] ≈ PROFILE.kappa atol = 1e-4
+        @test canopy[peak, 1] ≈ PROFILE.eta atol = 0.01
+    end
+
+    @testset "profile shape: a more negative reflex angle lowers the trailing edge" begin
+        height_at_90(delta) = (canopy = profile_coordinates(LEIProfile(0.1, 0.2, 0.1, delta,
+            0.2, 0.65)).canopy; canopy[argmin(abs.(canopy[:, 1] .- 0.9)), 2])
+        @test issorted([height_at_90(delta) for delta in -8.0:2.0:0.0])
+    end
+
+    @testset "profile shape: a camber below the tube's top runs the canopy straight" begin
+        canopy = profile_coordinates(LEIProfile(0.12, 0.2, 0.04, 0.0, 0.2, 0.65)).canopy
+        @test issorted(canopy[:, 2]; rev = true)
+    end
+
     @testset "network survives a write and read unchanged" begin
         file = tempname()
         write_network(file, NETWORK)
@@ -132,4 +155,6 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
         @test !occursin("LeadingFoil", compiled) skip = !load_preference(LeadingFoil,
             "precompile_workload", true)
     end
+
+    include("plotting.jl")
 end

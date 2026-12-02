@@ -7,7 +7,14 @@ version = "0.1.0"
 PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 
+[weakdeps]
+MakieControlPlots = "6d616b69-6563-4f6e-8472-6f6c706c6f74"
+
+[extensions]
+LeadingFoilMakieExt = ["MakieControlPlots"]
+
 [compat]
+MakieControlPlots = "0.1.5"
 PrecompileTools = "1"
 TOML = "1"
 julia = "1.11"

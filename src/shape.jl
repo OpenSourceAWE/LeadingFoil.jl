@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 Bart van de Lint
+# SPDX-FileCopyrightText: 2022 Oriol Cayon, TU Delft
+# SPDX-FileCopyrightText: 2024 Oriol Cayon, Jelle Poland, TU Delft
+# SPDX-License-Identifier: LGPL-3.0-only AND MIT
+
+"""
+    cubic_bezier(p0, p1, p2, p3, n) -> Matrix
+
+`n` points, one per row, of the cubic Bézier curve with control points `p0` to `p3`,
+evenly spaced in its parameter.
+"""
+function cubic_bezier(p0, p1, p2, p3, n)
+    points = zeros(promote_type(eltype(p0), eltype(p3), Float64), n, 2)
+    for (i, s) in enumerate(range(0, 1, n))
+        points[i, :] = (1 - s)^3 * p0 + 3(1 - s)^2 * s * p1 + 3(1 - s) * s^2 * p2 + s^3 * p3
+    end
+    return points
+end
+
+"""
+    hermite_peak(x1, y1, slope1, x2, y2; n=100)
+
+Highest of `n - 1` evenly spaced points of the cubic from `(x1, y1)` to `(x2, y2)` with
+`slope1` at its start and zero slope at its end, the end point left out.
+"""
+function hermite_peak(x1, y1, slope1, x2, y2; n = 100)
+    span = x2 - x1
+    return maximum(range(0, 1, n)[1:(end - 1)]) do s
+        (2s^3 - 3s^2 + 1) * y1 + (s^3 - 2s^2 + s) * span * slope1 + (3s^2 - 2s^3) * y2
+    end
+end
+
+"""
+    seam_angle(t, eta, kappa) -> angle [deg]
+
+Angle round the tube, from its leading edge, at which the upper canopy leaves it: 10°
+before the first whole degree from which a cubic tangent to the tube reaches the point of
+maximum camber without rising above it.
+"""
+function seam_angle(t, eta, kappa)
+    radius = t / 2
+    for angle in 0:90
+        start = (radius * (1 - cosd(angle)), radius * sind(angle))
+        peak = hermite_peak(start..., cotd(angle), eta, kappa)
+        round(peak; digits = 4) <= kappa && return angle - 10
+    end
+    error("no seam angle for t = $t, eta = $eta, kappa = $kappa")
+end
+
+"""
+    profile_coordinates(profile; n=80) -> (; tube, canopy)
+
+Chord-relative coordinates of `profile`, leading edge at the origin and trailing edge at
+`(1, 0)`, one point per row: the `tube` circle in `n` points and the single-skin `canopy`
+from where it leaves the tube to the trailing edge, by the profile generator of Masure's
+MSc thesis (TU Delft, 2025).
+"""
+function profile_coordinates(profile::LEIProfile; n = 80)
+    (; t, eta, kappa, delta, lambda, phi) = profile
+    radius = t / 2
+    trailing_edge = [1.0, 0.0]
+    if kappa < radius
+        angle = 90 + asind(radius / (1 - radius))
+        seam = [radius * (1 - cosd(angle)), radius * sind(angle)]
+        on_chord(fraction, x_end) = (x = seam[1] + fraction * (x_end - seam[1]);
+            [x, seam[2] * (1 - x) / (1 - seam[1])])
+        camber_peak = on_chord(1, 4radius)
+        front = (on_chord(0.33, 4radius), on_chord(0.66, 4radius))
+        rear_control = on_chord(1, 4radius + lambda * (1 - 4radius))
+    else
+        angle = seam_angle(t, eta, kappa)
+        seam = [radius * (1 - cosd(angle)), radius * sind(angle)]
+        tangent_end = [seam[1] + (kappa - seam[2]) * tand(angle), kappa]
+        front = ((1 - phi) * seam + phi * tangent_end,
+            [tangent_end[1] + (1 - phi) * (eta - tangent_end[1]), kappa])
+        camber_peak = [eta, kappa]
+        rear_control = [eta + lambda * (1 - eta), kappa]
+    end
+    reach = 0.2 * hypot((trailing_edge - rear_control)...)
+    reflex = delta + atand(rear_control[2], 1 - rear_control[1])
+    trailing_control = [1 - reach * cosd(reflex), reach * sind(reflex)]
+    canopy = [cubic_bezier(seam, front..., camber_peak, n)
+              cubic_bezier(camber_peak, rear_control, trailing_control, trailing_edge,
+                  round(Int, 1.25n))[2:end, :]]
+    tube = [radius .+ radius .* cospi.(range(0, 2, n)) radius .* sinpi.(range(0, 2, n))]
+    return (; tube, canopy)
+end

@@ -33,7 +33,10 @@ jobs:
           version: ${{ matrix.version }}
       - uses: julia-actions/cache@v3
       - uses: julia-actions/julia-buildpkg@v1
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri
       - uses: julia-actions/julia-runtest@v1
+        with:
+          prefix: xvfb-run -a
   docs:
     name: Documentation
     runs-on: ubuntu-latest
@@ -45,4 +48,5 @@ jobs:
           version: '1.13'
       - uses: julia-actions/cache@v3
       - run: julia --project=docs -e 'using Pkg; Pkg.instantiate()'
-      - run: julia --project=docs docs/make.jl
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri
+      - run: xvfb-run -a julia --project=docs docs/make.jl
