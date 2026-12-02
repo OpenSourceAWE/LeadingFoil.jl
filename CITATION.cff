@@ -39,3 +39,12 @@ references:
     end: 4178
     year: 2026
     doi: 10.5194/wes-11-4147-2026
+  - type: dataset
+    title: RANS CFD dataset of leading-edge-inflatable kite profiles
+    authors:
+      - family-names: Masure
+        given-names: K. R. G.
+    publisher:
+      name: Zenodo
+    doi: 10.5281/zenodo.16925833
+    notes: "The CFD dataset of the MSc thesis above, which LeadingFoil is trained on."

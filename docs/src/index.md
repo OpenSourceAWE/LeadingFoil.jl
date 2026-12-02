@@ -4,6 +4,9 @@ Lift, drag and pitching moment coefficients of leading-edge-inflatable (LEI) kit
 
 - Masure, K. R. G.: *Regression Model of Leading Edge Inflatable Kite Profile Aerodynamics*. MSc thesis, TU Delft, 2025. <https://resolver.tudelft.nl/uuid:865d59fc-ccff-462e-9bac-e81725f1c0c9>
 - Poland, J. A. W., Masure, K. R. G., Cayon, O., Schmehl, R.: Computational aerodynamics for soft-wing kite design. *Wind Energy Science* 11(11), 4147-4178, 2026. <https://doi.org/10.5194/wes-11-4147-2026>
+- Masure, K. R. G.: RANS CFD dataset of leading-edge-inflatable kite profiles. Zenodo. <https://doi.org/10.5281/zenodo.16925833>
+
+The dataset will be available from this Zenodo deposit, so anyone can retrain the network with the scripts in `scripts/`.
 
 It follows NeuralFoil's design: a network evaluated in plain Julia from committed weights, a confidence output that falls off outside the training data, and a separated-flow model it learned past the CFD's angles of attack, so one network covers the whole circle from -180° to 180°. Every output is smooth and differentiable in every input.
 
