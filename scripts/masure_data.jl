@@ -5,6 +5,7 @@
 # published as Poland, J. A. W., Masure, K. R. G., Cayon, O., Schmehl, R.: Computational
 #   aerodynamics for soft-wing kite design. Wind Energy Science 11(11), 4147-4178, 2026.
 #   https://doi.org/10.5194/wes-11-4147-2026
+# The CFD data is deposited on Zenodo: https://doi.org/10.5281/zenodo.16925833
 using LeadingFoil, Statistics
 
 """
