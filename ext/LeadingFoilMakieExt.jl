@@ -127,6 +127,14 @@ function LeadingFoil.plot_shape_parameters(profile = BASE_PROFILE; title = "")
 end
 
 """
+    reference_colour(reference, i)
+
+The `color` a reference dataset names, else the `i`-th colour of the palette.
+"""
+reference_colour(reference, i) =
+    get(reference, :color, Makie.wong_colors()[mod1(i, length(Makie.wong_colors()))])
+
+"""
     shade_trained_alpha!(axis)
 
 The trained angles of attack of `axis` shaded behind its curves.
@@ -157,9 +165,10 @@ function LeadingFoil.plot_polars(profiles, Re; alpha = -180:0.5:180, labels = no
                 label = labels[i])
         end
     end
-    for (reference, marker) in zip(references, REFERENCE_MARKERS)
+    for (k, (reference, marker)) in enumerate(zip(references, REFERENCE_MARKERS))
+        colour = reference_colour(reference, length(profiles) + k)
         for (axis, key) in zip(axes[1:3], keys)
-            scatter!(axis, reference.alpha, getfield(reference, key); color = :black,
+            scatter!(axis, reference.alpha, getfield(reference, key); color = colour,
                 marker, markersize = 8, label = reference.label)
         end
     end
@@ -191,13 +200,14 @@ function LeadingFoil.plot_pressure(profile::LEIProfile, alpha, Re; labels = noth
         lines!(canopy_axis, CANOPY_X, pressure.lower; color = colour, linestyle = :dash)
         lines!(load_axis, CANOPY_X, pressure.load; color = colour)
     end
-    for (reference, marker) in zip(references, REFERENCE_MARKERS)
-        scatter!(tube_axis, reference.tube_angle, reference.tube; color = :black, marker,
+    for (k, (reference, marker)) in enumerate(zip(references, REFERENCE_MARKERS))
+        colour = reference_colour(reference, length(alpha) + k)
+        scatter!(tube_axis, reference.tube_angle, reference.tube; color = colour, marker,
             markersize = 7, label = reference.label)
-        scatter!(canopy_axis, reference.upper_x, reference.upper; color = :black, marker,
-            markersize = 7)
-        scatter!(canopy_axis, reference.lower_x, reference.lower; color = :grey, marker,
-            markersize = 7)
+        for (x, cp) in ((reference.upper_x, reference.upper),
+            (reference.lower_x, reference.lower))
+            scatter!(canopy_axis, x, cp; color = colour, marker, markersize = 7)
+        end
     end
     hlines!(load_axis, 0; color = :grey, linewidth = 1)
     legend_below!(figure, tube_axis, 3)

@@ -5,6 +5,7 @@ include("train.jl")
 
 using LeadingFoil: read_network
 using CairoMakie
+import MakieControlPlots
 
 """
     contour_loads(contour) -> (fx, fy, moment)
@@ -67,9 +68,6 @@ function as_pressure(values::AbstractVector)
         lower = values[(n_tube + n_canopy) .+ (1:n_canopy)])
 end
 
-profile_of(case::MasureCase) = LEIProfile(case.t, case.eta, case.kappa, case.delta,
-    case.lambda, case.phi)
-
 surface_points(case) = read_surface(joinpath(case.folder, "OF_Cp", "cp_$(case.name).dat"))
 
 """
@@ -83,8 +81,8 @@ function integration_gaps(network, cases)
     Threads.@threads for i in eachindex(cases)
         case = cases[i]
         points = surface_points(case)
-        net = coefficients(profile_of(case), case.alpha, case.Re; network)
-        pressure = pressure_distribution(profile_of(case), case.alpha, case.Re; network)
+        net = coefficients(profile(case), case.alpha, case.Re; network)
+        pressure = pressure_distribution(profile(case), case.alpha, case.Re; network)
         truth = as_pressure(pressure_targets(case))
         rows[i] = (net, cfd = (cl = case.cl, cm = case.cm),
             net_pressure = integrated(station_contour(points, case.t, pressure),
@@ -101,40 +99,31 @@ function print_gap(label, a, b)
 end
 
 """
+    pressure_reference(case, color)
+
+The CFD pressure of `case` on its tube and canopy faces, as a reference of
+`plot_pressure` drawn in `color`.
+"""
+function pressure_reference(case::MasureCase, color)
+    points = surface_points(case)
+    x, y, cp = eachcol(points)
+    tube, upper, lower = surface_parts(points, case.t)
+    return (label = @sprintf("CFD, α=%g°", case.alpha), color,
+        tube_angle = unwrapped_tube_angles(x[tube], y[tube], case.t), tube = cp[tube],
+        upper_x = x[upper], upper = cp[upper], lower_x = x[lower], lower = cp[lower])
+end
+
+"""
     plot_distributions(file, network, cases)
 
-The network's and the CFD's pressure on the tube and the canopy faces of `cases`.
+The network's and the CFD's pressure of `cases`, one shape at one Reynolds number.
 """
 function plot_distributions(file, network, cases)
-    figure = Figure(size = (1100, 330 * length(cases)))
-    for (row, case) in enumerate(cases)
-        net = pressure_distribution(profile_of(case), case.alpha, case.Re; network)
-        points = surface_points(case)
-        x, y, cp = eachcol(points)
-        tube, upper, lower = surface_parts(points, case.t)
-        Label(figure[row, 1:3, Top()], @sprintf(
-            "held-out t=%g eta=%g kappa=%g delta=%g lambda=%g, alpha=%g, Re=%.0e",
-            case.t, case.eta, case.kappa, case.delta, case.lambda, case.alpha, case.Re);
-            font = :bold, padding = (0, 0, 8, 0))
-        tube_axis = Axis(figure[row, 1]; xlabel = "tube angle [deg]", ylabel = "Cp",
-            yreversed = true)
-        lines!(tube_axis, TUBE_ANGLES, net.tube; color = :black, label = "LeadingFoil")
-        scatter!(tube_axis, unwrapped_tube_angles(x[tube], y[tube], case.t), cp[tube];
-            color = :black, marker = :circle, label = "CFD")
-        canopy_axis = Axis(figure[row, 2]; xlabel = "x/c",
-            ylabel = "Cp, upper face red, lower blue", yreversed = true)
-        for (face, values, colour) in ((upper, net.upper, :red), (lower, net.lower, :blue))
-            lines!(canopy_axis, CANOPY_X, values; color = colour)
-            scatter!(canopy_axis, x[face], cp[face]; color = colour)
-        end
-        load_axis = Axis(figure[row, 3]; xlabel = "x/c", ylabel = "load, lower - upper")
-        lines!(load_axis, CANOPY_X, net.load; color = :black)
-        truth = as_pressure(pressure_targets(case))
-        scatter!(load_axis, CANOPY_X, truth.lower .- truth.upper; color = :black)
-    end
-    Legend(figure[length(cases) + 1, :], contents(figure[1, 1])[1];
-        orientation = :horizontal, framevisible = false)
-    save(file, figure)
+    case = first(cases)
+    figure = plot_pressure(profile(case), [c.alpha for c in cases], case.Re; network,
+        references = pressure_reference.(cases, Makie.wong_colors()[eachindex(cases)]),
+        title = "held-out shape")
+    save(file, figure; px_per_unit = 1.5)
 end
 
 function check(network_file = LeadingFoil.WEIGHTS_FILE,
@@ -155,8 +144,9 @@ function check(network_file = LeadingFoil.WEIGHTS_FILE,
         getfield.(rows, :cfd_pressure), getfield.(rows, :cfd))
     print_gap("network coefficients against CFD", getfield.(rows, :net),
         getfield.(rows, :cfd))
-    picks = [first(filter(c -> c.Re == 5e6 && c.alpha == alpha && c.t == 0.1, test))
-             for alpha in (6, 16)]
+    shape = shape_key(first(filter(c -> c.Re == 5e6 && c.alpha == 16 && c.t == 0.1, test)))
+    picks = [only(filter(c -> c.Re == 5e6 && c.alpha == alpha && shape_key(c) == shape,
+                      test)) for alpha in (6, 16)]
     plot_distributions(figure, network, picks)
 end
 

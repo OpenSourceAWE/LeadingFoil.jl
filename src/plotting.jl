@@ -24,7 +24,8 @@ function plot_shape_parameters end
 `cl`, `cd`, `cm` and `confidence` from [`coefficients`](@ref) against `alpha` [deg], one
 curve per profile and Reynolds number: `profiles` and `Re` are each one value or a vector,
 paired as in broadcasting. The trained angles of attack are shaded. Each of `references`, a
-`NamedTuple` with `label`, `alpha`, `cl`, `cd` and `cm`, is drawn as markers.
+`NamedTuple` with `label`, `alpha`, `cl`, `cd`, `cm` and optionally `color`, is drawn as
+markers.
 """
 function plot_polars end
 
@@ -36,6 +37,6 @@ function plot_polars end
 pressure coefficient round the tube against [`TUBE_ANGLES`](@ref), on both canopy faces
 against [`CANOPY_X`](@ref), and the load across the canopy, beside the profile's shape.
 Each of `references`, a `NamedTuple` with `label`, `tube_angle`, `tube`, `upper_x`,
-`upper`, `lower_x` and `lower`, is drawn as markers.
+`upper`, `lower_x`, `lower` and optionally `color`, is drawn as markers.
 """
 function plot_pressure end
