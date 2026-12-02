@@ -4,6 +4,7 @@
 
 ### Changed
 
+- The first `coefficients` and `pressure_distribution` call with `Float64` arguments in a session takes well under a millisecond instead of about 0.35 s of compilation: both are compiled when the package is precompiled, which takes about a second longer.
 - Code and docs are licensed LGPL-3.0-only instead of MIT, copyright Bart van de Lint. The trained weights are his, all rights reserved, and not to be published without the agreement of the owners of the CFD data they are trained on.
 
 ### Added
