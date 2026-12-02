@@ -1,4 +1,4 @@
-LeadingFoil.jl source code and documentation: Copyright (C) 2026 Bart van de Lint, licensed under the GNU Lesser General Public License, version 3 only, reproduced below. This licence does not cover the trained network weights in data/network.toml, which are Bart van de Lint's, all rights reserved; see LICENSES/LicenseRef-BartvandeLint-AllRightsReserved.txt.
+LeadingFoil.jl, its code, documentation and trained network weights: Copyright (C) 2026 Bart van de Lint, licensed under the GNU Lesser General Public License, version 3 only, reproduced below.
 
 GNU LESSER GENERAL PUBLIC LICENSE
 Version 3, 29 June 2007
