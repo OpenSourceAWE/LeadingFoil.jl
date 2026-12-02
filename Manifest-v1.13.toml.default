@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "d82c2e45aa9b272e990e2005998a01098f804d6e"
+project_hash = "655dd1f277aea19e4174f04984fef20346510087"
 
 [[deps.ANSIColoredPrinters]]
 git-tree-sha1 = "574baf8110975760d391c710b6341da1afa48d8c"
@@ -1066,7 +1066,7 @@ uuid = "8cdb02fc-e678-4876-92c5-9defec4f444e"
 version = "0.3.1"
 
 [[deps.LeadingFoil]]
-deps = ["TOML"]
+deps = ["PrecompileTools", "TOML"]
 path = "."
 uuid = "3263ae4e-5c43-4144-9fe6-f32cc2ebbc5a"
 version = "0.1.0"

@@ -5,6 +5,7 @@
 ### Changed
 
 - Requires Julia 1.12, as MakieControlPlots does.
+- The first `coefficients` and `pressure_distribution` call with `Float64` arguments in a session takes well under a millisecond instead of about 0.35 s of compilation: both are compiled when the package is precompiled, which takes about a second longer.
 - Everything in the package, the trained weights in `data/network.toml` included, is licensed LGPL-3.0-only instead of MIT, copyright Bart van de Lint.
 
 ### Added
