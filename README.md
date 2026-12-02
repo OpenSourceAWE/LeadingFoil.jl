@@ -9,7 +9,15 @@ coefficients(profile, 6.0, 5e6)            # (cl = …, cd = …, cm = …, conf
 pressure_distribution(profile, 6.0, 5e6)   # (tube = …, upper = …, lower = …, load = …, confidence = …)
 ```
 
-The [documentation](docs/src/index.md) gives the trained ranges and the details behind this outline.
+With MakieControlPlots and a Makie backend loaded, LeadingFoil's plotting extension draws profiles, polars and pressure distributions:
+
+```julia
+using CairoMakie
+import MakieControlPlots
+plot_polars(profile, [1e6, 5e6, 2e7])
+```
+
+The [documentation](docs/src/index.md) shows the accuracy against the CFD and gives the trained ranges and the method behind this outline.
 
 ## The model
 
