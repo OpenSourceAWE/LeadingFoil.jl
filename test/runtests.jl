@@ -1,6 +1,6 @@
 using LeadingFoil
 using LeadingFoil: NETWORK, network_output, read_network, sigmoid, swish, write_network
-using ForwardDiff, Test
+using ForwardDiff, Preferences, Test
 
 const PROFILE = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
 
@@ -116,5 +116,20 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
         inputs = rand(size(NETWORK.weights[1], 2), 5)
         @test network_output(NETWORK, inputs) ≈
               reduce(hcat, [network_output(NETWORK, column) for column in eachcol(inputs)])
+    end
+
+    @testset "first calls with Float64 arguments compile nothing in a fresh session" begin
+        trace = tempname()
+        first_calls = """using LeadingFoil
+            positional = LEIProfile(0.2, 0.3, 0.1, -4.0, 0.3, 0.65)
+            named = LEIProfile(t = 0.2, eta = 0.3, kappa = 0.1, delta = -4.0, lambda = 0.3)
+            coefficients(positional, 8.0, 1e6)
+            pressure_distribution(named, 8.0, 1e6)"""
+        # bare binary: the test runner's flags select a cache built with coverage on
+        run(`$(Base.julia_cmd()[1]) --project=$(Base.active_project()) --startup-file=no
+            --trace-compile=$trace -e $first_calls`)
+        compiled = isfile(trace) ? read(trace, String) : ""
+        @test !occursin("LeadingFoil", compiled) skip = !load_preference(LeadingFoil,
+            "precompile_workload", true)
     end
 end

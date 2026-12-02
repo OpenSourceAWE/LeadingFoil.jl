@@ -16,7 +16,7 @@ data of
 """
 module LeadingFoil
 
-using TOML
+using PrecompileTools, TOML
 
 export LEIProfile, coefficients, post_stall_coefficients, pressure_distribution,
     TUBE_ANGLES, CANOPY_X
@@ -42,5 +42,7 @@ include_dependency(WEIGHTS_FILE)
 The trained network [`coefficients`](@ref) uses unless given another.
 """
 const NETWORK = read_network(WEIGHTS_FILE)
+
+include("precompile.jl")
 
 end
