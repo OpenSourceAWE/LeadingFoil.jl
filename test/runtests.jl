@@ -125,9 +125,9 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
             named = LEIProfile(t = 0.2, eta = 0.3, kappa = 0.1, delta = -4.0, lambda = 0.3)
             coefficients(positional, 8.0, 1e6)
             pressure_distribution(named, 8.0, 1e6)"""
-        # coverage makes Julia recompile code it loads from package images
-        run(`$(Base.julia_cmd()) --project=$(Base.active_project()) --startup-file=no
-            --code-coverage=none --trace-compile=$trace -e $first_calls`)
+        # bare binary: the test runner's flags select a cache built with coverage on
+        run(`$(Base.julia_cmd()[1]) --project=$(Base.active_project()) --startup-file=no
+            --trace-compile=$trace -e $first_calls`)
         compiled = isfile(trace) ? read(trace, String) : ""
         @test !occursin("LeadingFoil", compiled) skip = !load_preference(LeadingFoil,
             "precompile_workload", true)
