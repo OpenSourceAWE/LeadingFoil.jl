@@ -1,4 +1,5 @@
-# Renders the documentation's figures that need Masure's CFD data into docs/src/assets:
+# Renders the documentation's figures that need Masure's CFD data, and the README's, into
+# docs/src/assets:
 #   julia --project=scripts -t auto scripts/docs_figures.jl queries
 #   python scripts/extra_trees.py output/docs output/docs/query.csv
 #   julia --project=scripts -t auto scripts/docs_figures.jl
@@ -54,12 +55,27 @@ function plot_training_points(file, cases; settings = TrainingSettings(), draws 
 end
 
 """
+    render_readme(assets=ASSETS)
+
+The README's profile and its polar over the whole circle at three Reynolds numbers, as
+PNG files in `assets`.
+"""
+function render_readme(assets = ASSETS)
+    profile = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
+    save(joinpath(assets, "readme_profile.png"), plot_profiles(profile); px_per_unit = 1.5)
+    save(joinpath(assets, "readme_polar.png"), plot_polars(profile, [1e6, 5e6, 2e7]);
+        px_per_unit = 1.5)
+end
+
+"""
     render(run_dir=RUN_DIR, assets=ASSETS)
 
-Every figure of the documentation that needs the CFD data, as PNG files in `assets`.
+Every figure of the documentation that needs the CFD data, and the README's, as PNG files
+in `assets`.
 """
 function render(run_dir = RUN_DIR, assets = ASSETS)
     mkpath(assets)
+    render_readme(assets)
     network = read_network(joinpath(run_dir, "network.toml"))
     errors = held_out_errors(read_csv(joinpath(run_dir, "extra_trees_test.csv")), network)
     plot_accuracy(joinpath(assets, "accuracy.png"), errors)
