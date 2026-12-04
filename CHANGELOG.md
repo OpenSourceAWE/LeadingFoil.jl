@@ -10,6 +10,7 @@
 
 ### Added
 
+- The documentation is published at https://OpenSourceAWE.github.io/LeadingFoil.jl: `dev` from every push to `main`, `stable` from each release tag. The README links it and shows a profile with its polar over the whole circle and a held-out polar against the CFD and Extra-Trees.
 - Plotting, in a package extension loaded with MakieControlPlots and a Makie backend; LeadingFoil itself does not depend on Makie. `plot_profiles` draws profile shapes, `plot_shape_parameters` what each shape parameter does over its trained range, `plot_polars` lift, drag, moment and confidence of several profiles or Reynolds numbers over the whole circle with the trained angles shaded and reference data as markers, and `plot_pressure` the pressure on tube and canopy beside the profile.
 - `profile_coordinates(profile)`: the tube and canopy of an `LEIProfile`, by Masure's profile generator.
 - Documentation drawn by these plots: what LeadingFoil is and how accurate it is against the CFD and Masure's Extra-Trees, pages on the profile shape, polars and pressure, and a page on the method: encoding, network, training data, post-stall and interpolated points, accuracy and limits.

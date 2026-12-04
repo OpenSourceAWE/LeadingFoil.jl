@@ -1,6 +1,20 @@
 # LeadingFoil.jl
 
+[![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://OpenSourceAWE.github.io/LeadingFoil.jl/stable)
+[![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://OpenSourceAWE.github.io/LeadingFoil.jl/dev)
+[![CI](https://github.com/OpenSourceAWE/LeadingFoil.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/OpenSourceAWE/LeadingFoil.jl/actions/workflows/CI.yml?query=branch%3Amain)
+
 Fast, smooth aerodynamic model of leading-edge-inflatable kite profiles: a small neural network trained on Kasper Masure's RANS CFD.
+
+A profile, and its lift, drag, moment and confidence over the whole circle of angles of attack at three Reynolds numbers, the angles trained on CFD shaded:
+
+![An LEI kite profile: the inflated tube at the leading edge and the canopy behind it](https://raw.githubusercontent.com/OpenSourceAWE/LeadingFoil.jl/main/docs/src/assets/readme_profile.png)
+
+![Lift, drag, moment and confidence of that profile from -180° to 180° at Re 1e6, 5e6 and 2e7](https://raw.githubusercontent.com/OpenSourceAWE/LeadingFoil.jl/main/docs/src/assets/readme_polar.png)
+
+On a profile held out of training, the network follows the CFD through stall, where Masure's Extra-Trees regression smooths over the drop in lift:
+
+![The polar of a held-out profile: LeadingFoil, the CFD and Extra-Trees](https://raw.githubusercontent.com/OpenSourceAWE/LeadingFoil.jl/main/docs/src/assets/held_out_polar.png)
 
 ```julia
 using LeadingFoil
@@ -17,7 +31,7 @@ import MakieControlPlots
 plot_polars(profile, [1e6, 5e6, 2e7])
 ```
 
-The [documentation](docs/src/index.md) shows the accuracy against the CFD and gives the trained ranges and the method behind this outline.
+The [documentation](https://OpenSourceAWE.github.io/LeadingFoil.jl/dev) shows the accuracy against the CFD and gives the trained ranges and the method behind this outline.
 
 ## The model
 
