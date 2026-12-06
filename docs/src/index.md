@@ -6,6 +6,18 @@ Three kite profiles the network never saw in training, at a Reynolds number of 5
 
 LeadingFoil gives the lift, drag and pitching moment of a leading-edge-inflatable (LEI) kite profile, and the pressure on its tube and canopy, at any angle of attack from -180° to 180°. A small neural network, evaluated in plain Julia from committed weights, learned them from the RANS CFD of about 135 000 profile, angle-of-attack and Reynolds-number combinations. One call takes about ten microseconds, and every output is smooth and differentiable in every input, so it fits inside a kite simulation or an optimiser.
 
+## Installation
+
+LeadingFoil needs [Julia](https://julialang.org/downloads/) 1.12 or later. In the Julia REPL:
+
+```julia
+using Pkg
+Pkg.add(url = "https://github.com/OpenSourceAWE/LeadingFoil.jl")
+Pkg.add(["MakieControlPlots", "CairoMakie"])   # only for the plots
+```
+
+## A first profile
+
 An LEI profile is an inflated tube at the leading edge with a single-skin canopy stretched behind it. Six parameters describe its shape:
 
 ```@example home

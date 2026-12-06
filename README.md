@@ -12,6 +12,18 @@ On a profile held out of training, the network follows the CFD through stall, wh
 
 ![The polar of a held-out profile: LeadingFoil, the CFD and Extra-Trees](https://raw.githubusercontent.com/OpenSourceAWE/LeadingFoil.jl/main/docs/src/assets/held_out_polar.png)
 
+## Installation
+
+LeadingFoil needs [Julia](https://julialang.org/downloads/) 1.12 or later. In the Julia REPL:
+
+```julia
+using Pkg
+Pkg.add(url = "https://github.com/OpenSourceAWE/LeadingFoil.jl")
+Pkg.add(["MakieControlPlots", "CairoMakie"])   # only for the plots
+```
+
+## Usage
+
 ```julia
 using LeadingFoil
 profile = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
