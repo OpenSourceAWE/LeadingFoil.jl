@@ -23,11 +23,22 @@ Four hidden layers of 64 swish units, about 19 000 weights in all, give 89 linea
 
 The CFD of Masure's MSc thesis covers 3 456 profile shapes at 13 angles of attack from -10° to 22° and Reynolds numbers of 1e6, 5e6 and 2e7: 134 771 cases, of which 125 801 converged. Whole shapes, with all their angles and Reynolds numbers, are split into 75 % for training, 10 % for validation and 15 % held out for testing, so the test measures shapes the network never saw.
 
-Two kinds of points are added to each training polar. Past the CFD's angles of attack, points over the rest of the circle follow Truong's separated-flow model, [`post_stall_coefficients`](@ref), offset to meet the polar's last converged CFD values and decaying back to the model away from them. Between neighbouring CFD angles more than 2° apart, a point on a shape-preserving interpolation of the polar keeps the network's lift from dipping where the CFD's rises.
+Training minimises a Huber loss on the normalised coefficients and the pressure, with a cross-entropy on convergence, by Adam with decoupled weight decay over 1000 epochs, the learning rate falling along a cosine from 2e-3 to 1e-5. The training code is in `scripts/` of the repository. It needs the CFD data, which is not part of the repository; it will be available from its Zenodo deposit, <https://doi.org/10.5281/zenodo.16925833>, so anyone can retrain the network.
+
+## Where there is no CFD
+
+The CFD covers 13 angles of attack from -10° to 22°. Two kinds of points stand in for it elsewhere in each training polar. Past the CFD's angles, points over the rest of the circle follow Truong's separated-flow model, [`post_stall_coefficients`](@ref), offset to meet the polar's last converged CFD values and decaying back to the model away from them. Between neighbouring CFD angles more than 2° apart, a point on a shape-preserving interpolation of the polar keeps the network's lift from dipping where the CFD's rises.
 
 ![One training polar: the CFD, the interpolated and the post-stall points, and the network](assets/training_points.png)
 
-Training minimises a Huber loss on the normalised coefficients and the pressure, with a cross-entropy on convergence, by Adam with decoupled weight decay over 1000 epochs, the learning rate falling along a cosine from 2e-3 to 1e-5. The training code is in `scripts/` of the repository. It needs the CFD data, which is not part of the repository; it will be available from its Zenodo deposit, <https://doi.org/10.5281/zenodo.16925833>, so anyone can retrain the network.
+Over the whole circle, a profile's polar is the CFD's inside the shaded band and the separated-flow model's outside it. The `confidence` there is the network's probability that the CFD converged times ``e^{-(d/5^\circ)^2}``, `d` being how far the angle of attack lies outside -10° to 22°: 0.37 at 5° outside and 0.02 at 10°, so it is close to zero over most of the circle.
+
+```@example method
+using CairoMakie, LeadingFoil, MakieControlPlots
+CairoMakie.activate!(type = "png")
+profile = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
+plot_polars(profile, [1e6, 5e6, 2e7])
+```
 
 ## Accuracy
 

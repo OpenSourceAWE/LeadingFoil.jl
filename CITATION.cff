@@ -7,9 +7,10 @@ authors:
   - family-names: van de Lint
     given-names: Bart
 repository-code: "https://github.com/OpenSourceAWE/LeadingFoil.jl"
-url: "https://OpenSourceAWE.github.io/LeadingFoil.jl/dev/"
+url: "https://OpenSourceAWE.github.io/LeadingFoil.jl/stable/"
 license: LGPL-3.0-only
 version: 0.1.0
+date-released: 2026-12-06
 references:
   - type: thesis
     title: Regression Model of Leading Edge Inflatable Kite Profile Aerodynamics

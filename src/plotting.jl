@@ -18,18 +18,6 @@ middle and the high end of the trained range of that parameter, the others held.
 function plot_shape_parameters end
 
 """
-    plot_polars(profiles, Re; alpha=-180:0.5:180, labels, references=(),
-        network=NETWORK, title="") -> Figure
-
-`cl`, `cd`, `cm` and `confidence` from [`coefficients`](@ref) against `alpha` [deg], one
-curve per profile and Reynolds number: `profiles` and `Re` are each one value or a vector,
-paired as in broadcasting. The trained angles of attack are shaded. Each of `references`, a
-`NamedTuple` with `label`, `alpha`, `cl`, `cd`, `cm` and optionally `color`, is drawn as
-markers.
-"""
-function plot_polars end
-
-"""
     plot_pressure(profile, alpha, Re; labels, references=(), network=NETWORK,
         title="") -> Figure
 

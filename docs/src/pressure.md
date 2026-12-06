@@ -3,8 +3,7 @@
 For coupling with a structural model, [`pressure_distribution`](@ref) gives the pressure coefficient along the surface instead of only the section totals: on the tube at the angles [`TUBE_ANGLES`](@ref), on the upper and lower canopy faces at the chordwise positions [`CANOPY_X`](@ref), and the load across the single-skin canopy, lower face minus upper face. [`plot_pressure`](@ref) draws them beside the profile's shape:
 
 ```@example pressure
-using CairoMakie, LeadingFoil
-import MakieControlPlots
+using CairoMakie, LeadingFoil, MakieControlPlots
 CairoMakie.activate!(type = "png")
 profile = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
 (; tube, upper, lower, load, confidence) = pressure_distribution(profile, 6.0, 5e6)

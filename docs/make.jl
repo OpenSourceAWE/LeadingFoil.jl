@@ -1,11 +1,14 @@
 using Documenter, DocumenterMermaid, LeadingFoil
-using CairoMakie
-import MakieControlPlots
+using CairoMakie, MakieControlPlots
 
-makedocs(; sitename = "LeadingFoil.jl", modules = [LeadingFoil], checkdocs = :exports,
+makedocs(; sitename = "LeadingFoil.jl", checkdocs = :exports,
+    modules = [LeadingFoil, Base.get_extension(LeadingFoil, :LeadingFoilMakieExt)],
     remotes = nothing,
     format = Documenter.HTML(; prettyurls = get(ENV, "CI", "false") == "true",
         canonical = "https://OpenSourceAWE.github.io/LeadingFoil.jl/stable",
+        description = "A neural network that reproduces the CFD of leading-edge-" *
+                      "inflatable kite profiles: lift, drag, moment and pressure in " *
+                      "microseconds.",
         repolink = "https://github.com/OpenSourceAWE/LeadingFoil.jl"),
     pages = ["Home" => "index.md", "Profile shape" => "shape.md", "Polars" => "polars.md",
         "Pressure distribution" => "pressure.md", "Method" => "method.md",

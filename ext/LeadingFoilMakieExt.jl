@@ -47,10 +47,10 @@ end
 One horizontal legend of the series of `axis` across `figure` at `row`.
 """
 legend_below!(figure, axis, row) = Legend(figure[row, :], axis; orientation = :horizontal,
-    tellwidth = false, tellheight = true, framevisible = false)
+    tellwidth = false, tellheight = true, framevisible = false, merge = true)
 
-title_row!(figure, title) =
-    isempty(title) || Label(figure[0, :], title; fontsize = 18, font = :bold)
+title_row!(figure, title) = isempty(title) ||
+    Label(figure[0, :], title; fontsize = 1.25 * Makie.theme(:fontsize)[], font = :bold)
 
 """
     profile_lines!(axis, profile; kwargs...)
@@ -135,6 +135,14 @@ reference_colour(reference, i) =
     get(reference, :color, Makie.wong_colors()[mod1(i, length(Makie.wong_colors()))])
 
 """
+    reference_marker(reference, i)
+
+The `marker` a reference dataset names, else the `i`-th of `REFERENCE_MARKERS`.
+"""
+reference_marker(reference, i) =
+    get(reference, :marker, REFERENCE_MARKERS[mod1(i, length(REFERENCE_MARKERS))])
+
+"""
     shade_trained_alpha!(axis)
 
 The trained angles of attack of `axis` shaded behind its curves.
@@ -142,38 +150,92 @@ The trained angles of attack of `axis` shaded behind its curves.
 shade_trained_alpha!(axis) = vspan!(axis, TRAINED_RANGE.alpha.low, TRAINED_RANGE.alpha.high;
     color = TRAINED_COLOUR, label = "trained α")
 
+"Whether every angle of attack in `alpha` [deg] lies in the trained range."
+all_trained(alpha) =
+    TRAINED_RANGE.alpha.low <= minimum(alpha) && maximum(alpha) <= TRAINED_RANGE.alpha.high
+
 "Ticks every 45° where `alpha` spans half the circle or more, else Makie's own."
 angle_ticks(alpha) = maximum(alpha) - minimum(alpha) >= 180 ? (-180:45:180) :
                      Makie.automatic
 
-function LeadingFoil.plot_polars(profiles, Re; alpha = -180:0.5:180, labels = nothing,
-        references = (), network::Network = NETWORK, title = "")
+"axis label of each quantity `plot_polars` draws"
+const QUANTITY_LABELS = (cl = "CL [-]", cd = "CD [-]", cm = "CM [-]",
+    confidence = "confidence [-]")
+
+"""
+    stacked_shapes!(axis, profiles)
+
+The shapes of `profiles` in `axis`, one under the other in the palette's colours.
+"""
+function stacked_shapes!(axis, profiles)
+    spacing = 1.5 * maximum(profile.t for profile in profiles) + 0.1
+    for (i, profile) in enumerate(profiles)
+        (; tube, canopy) = profile_coordinates(profile)
+        for points in (tube, canopy)
+            lines!(axis, points[:, 1], points[:, 2] .- (i - 1) * spacing;
+                color = Makie.wong_colors()[i])
+        end
+    end
+    hidedecorations!(axis)
+    hidespines!(axis)
+end
+
+"""
+    plot_polars(profiles, Re; alpha=-180:0.5:180, labels, references=(), network=NETWORK,
+        title="", quantities=(:cl, :cd, :cm, :confidence), shapes=false, size) -> Figure
+
+`quantities` of [`coefficients`](@ref) against `alpha` [deg], one panel each and one curve
+per profile and Reynolds number: `profiles`, an [`LEIProfile`](@ref) or a vector of them,
+and `Re` are each one value or a vector, paired as in broadcasting. Where `alpha` leaves
+the trained angles of attack, -10° to 22°, they are shaded. `shapes` draws the profiles in
+a column of their own at the left. Each of `references`, a `NamedTuple` with `label`,
+`alpha`, `cl`, `cd`, `cm` and optionally `color` and `marker`, is drawn as markers; entries
+sharing a label share one legend entry, a black marker where they name their own `color`.
+`size` is the figure's size in pixels.
+"""
+function MakieControlPlots.plot_polars(
+        profiles::Union{LEIProfile, AbstractVector{<:LEIProfile}}, Re;
+        alpha = -180:0.5:180, labels = nothing, references = (), network::Network = NETWORK,
+        title = "", quantities = (:cl, :cd, :cm, :confidence), shapes = false,
+        size = nothing)
     pairs = tuple.(profiles isa LEIProfile ? [profiles] : profiles, Re)
     profiles, Re = first.(pairs), last.(pairs)
     labels = something(labels, default_labels(profiles, Re))
-    figure = Figure(size = (1100, 760))
-    keys = (:cl, :cd, :cm, :confidence)
-    ylabels = ("CL [-]", "CD [-]", "CM [-]", "confidence [-]")
-    axes = [Axis(figure[fldmod1(i, 2)...]; xlabel = "α [°]", ylabel = ylabels[i],
-                xticks = angle_ticks(alpha)) for i in eachindex(keys)]
+    columns = length(quantities) <= 3 ? length(quantities) : 2
+    rows = cld(length(quantities), columns)
+    figure = Figure(; size = something(size, (550 * (columns + shapes), 330 * rows + 100)))
+    if shapes
+        stacked_shapes!(Axis(figure[1:rows, 1]; aspect = DataAspect()), profiles)
+        colsize!(figure.layout, 1, Auto(0.7))
+    end
+    positions = [figure[row, column + shapes]
+                 for (row, column) in fldmod1.(eachindex(quantities), columns)]
+    axes = [Axis(position; xlabel = "α [°]", ylabel = QUANTITY_LABELS[key],
+                xticks = angle_ticks(alpha))
+            for (position, key) in zip(positions, quantities)]
     linkxaxes!(axes...)
-    shade_trained_alpha!.(axes)
+    all_trained(alpha) || shade_trained_alpha!.(axes)
     for (i, (profile, reynolds)) in enumerate(zip(profiles, Re))
         polar = [coefficients(profile, angle, reynolds; network) for angle in alpha]
-        for (axis, key) in zip(axes, keys)
+        for (axis, key) in zip(axes, quantities)
             lines!(axis, alpha, getfield.(polar, key); color = Makie.wong_colors()[i],
                 label = labels[i])
         end
     end
-    for (k, (reference, marker)) in enumerate(zip(references, REFERENCE_MARKERS))
+    for (k, reference) in enumerate(references)
         colour = reference_colour(reference, length(profiles) + k)
-        for (axis, key) in zip(axes[1:3], keys)
+        label = haskey(reference, :color) ? reference.label => (; color = :black) :
+            reference.label
+        for (axis, key) in zip(axes, quantities)
+            haskey(reference, key) || continue
             scatter!(axis, reference.alpha, getfield(reference, key); color = colour,
-                marker, markersize = 8, label = reference.label)
+                marker = reference_marker(reference, k),
+                strokecolor = :white, strokewidth = 1, label)
         end
     end
-    ylims!(axes[4], 0, 1.05)
-    legend_below!(figure, axes[1], 3)
+    :confidence in quantities &&
+        ylims!(axes[findfirst(==(:confidence), quantities)], 0, 1.05)
+    legend_below!(figure, axes[1], rows + 1)
     title_row!(figure, title)
     return figure
 end
@@ -200,8 +262,9 @@ function LeadingFoil.plot_pressure(profile::LEIProfile, alpha, Re; labels = noth
         lines!(canopy_axis, CANOPY_X, pressure.lower; color = colour, linestyle = :dash)
         lines!(load_axis, CANOPY_X, pressure.load; color = colour)
     end
-    for (k, (reference, marker)) in enumerate(zip(references, REFERENCE_MARKERS))
+    for (k, reference) in enumerate(references)
         colour = reference_colour(reference, length(alpha) + k)
+        marker = reference_marker(reference, k)
         scatter!(tube_axis, reference.tube_angle, reference.tube; color = colour, marker,
             markersize = 7, label = reference.label)
         for (x, cp) in ((reference.upper_x, reference.upper),
