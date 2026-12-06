@@ -26,7 +26,7 @@ using CairoMakie, MakieControlPlots
 plot_polars(profile, [1e6, 5e6, 2e7]; alpha = -10:0.25:22)
 ```
 
-The [documentation](https://OpenSourceAWE.github.io/LeadingFoil.jl/dev) shows the accuracy against the CFD, the polar over the whole circle, and the trained ranges and method behind this outline.
+The [documentation](https://OpenSourceAWE.github.io/LeadingFoil.jl/stable) shows the accuracy against the CFD, the polar over the whole circle, and the trained ranges and method behind this outline.
 
 ## The model
 
