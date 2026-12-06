@@ -44,6 +44,12 @@ Base.@kwdef struct TrainingSettings
     post_stall_far::Int = 4
     "loss weight of a post-stall point against a converged CFD case"
     post_stall_weight::Float64 = 0.1
+    "angle [deg] past the CFD's last angle of attack over which the convergence label falls by e; zero labels every point past it not converged"
+    confidence_width::Float64 = 0.0
+    "points per polar on each side between the CFD's last angle and the first post-stall point, with a convergence label only"
+    edge_points::Int = 0
+    "whether the post-stall, edge and interpolated points are drawn afresh every epoch"
+    resample::Bool = false
     "gap [deg] between neighbouring converged CFD angles past which a point is interpolated"
     interpolation_gap::Float64 = 2.0
     "loss weight of an interpolated point against a converged CFD case"
@@ -104,14 +110,14 @@ profile(case::MasureCase) = LEIProfile(case.t, case.eta, case.kappa, case.delta,
     TrainingData
 
 Network inputs, coefficient targets, their loss weights (zero where a sample has no
-targets), convergence labels and pressure targets at the stations, one column or entry
-per sample; `NaN` marks a missing target.
+targets), convergence labels in [0, 1] and pressure targets at the stations, one column or
+entry per sample; `NaN` marks a missing target.
 """
 struct TrainingData
     inputs::Matrix{Float64}
     targets::Matrix{Float64}
     weights::Vector{Float64}
-    converged::BitVector
+    convergence::Vector{Float64}
     pressures::Matrix{Float64}
 end
 
@@ -130,14 +136,14 @@ function TrainingData(cases::AbstractVector{MasureCase}; pressure = false)
             pressures[:, i] = pressure_targets(cases[i])
         end
     end
-    return TrainingData(inputs, targets, Float64.(converged.(cases)), converged.(cases),
-        pressures)
+    labels = Float64.(converged.(cases))
+    return TrainingData(inputs, targets, labels, labels, pressures)
 end
 
 pressure_rows(pressure::Bool) = pressure ? LeadingFoil.PRESSURE_OUTPUTS : 0
 
 Base.vcat(a::TrainingData, b::TrainingData) = TrainingData([a.inputs b.inputs],
-    [a.targets b.targets], [a.weights; b.weights], [a.converged; b.converged],
+    [a.targets b.targets], [a.weights; b.weights], [a.convergence; b.convergence],
     [a.pressures b.pressures])
 
 """
@@ -176,27 +182,51 @@ function post_stall_angles(rng::AbstractRNG, edges, settings::TrainingSettings)
 end
 
 """
+    edge_label(alpha, polar, edges, width)
+
+Convergence label at `alpha` [deg] past the CFD's angle `edges`: the convergence of the
+`polar`'s case at the nearer edge, falling by e every `width` degrees past it.
+"""
+function edge_label(alpha, polar, edges, width)
+    past_high, past_low = mod(alpha - edges.high, 360), mod(edges.low - alpha, 360)
+    distance, edge = past_high < past_low ? (past_high, edges.high) : (past_low, edges.low)
+    index = findfirst(c -> c.alpha == edge, polar)
+    isnothing(index) && return 0.0
+    return converged(polar[index]) * exp(-(distance / width)^2)
+end
+
+"""
     post_stall_data(cases, settings, rng) -> TrainingData
 
 Training points past the CFD of every polar in `cases` with a converged case, on Truong's
-model joined to that polar, labelled not converged and without pressure targets.
+model joined to that polar, with the [`edge_label`](@ref) and without pressure targets;
+and `edge_points` on each side between the CFD and the post-stall points with that label
+alone.
 """
 function post_stall_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings,
         rng::AbstractRNG)
     edges = NamedTuple{(:low, :high)}(extrema(c -> c.alpha, cases))
-    inputs, targets = Vector{Float64}[], Vector{Float64}[]
+    inputs, targets, labels = Vector{Float64}[], Vector{Float64}[], Float64[]
+    weights = Float64[]
     groups = polars(cases)
     for key in sort(collect(keys(groups)))
         polar = groups[key]
         any(converged, polar) || continue
+        add(alpha, target, weight) = (push!(inputs, network_input(profile(first(polar)),
+                alpha, first(polar).Re)); push!(targets, target); push!(weights, weight);
+            push!(labels, edge_label(alpha, polar, edges, settings.confidence_width)))
         for alpha in post_stall_angles(rng, edges, settings)
-            push!(inputs, network_input(profile(first(polar)), alpha, first(polar).Re))
-            push!(targets, joined_post_stall(alpha, polar, settings.post_stall_decay))
+            add(alpha, joined_post_stall(alpha, polar, settings.post_stall_decay),
+                settings.post_stall_weight)
+        end
+        gap = settings.post_stall_gap
+        for alpha in [edges.high .+ gap .* rand(rng, settings.edge_points);
+                      edges.low .- gap .* rand(rng, settings.edge_points)]
+            add(alpha, fill(NaN, 3), 0.0)
         end
     end
     n = length(inputs)
-    return TrainingData(reduce(hcat, inputs), reduce(hcat, targets),
-        fill(settings.post_stall_weight, n), falses(n),
+    return TrainingData(reduce(hcat, inputs), reduce(hcat, targets), weights, labels,
         fill(NaN, pressure_rows(settings.pressure), n))
 end
 
@@ -262,7 +292,7 @@ function interpolated_data(cases::AbstractVector{MasureCase}, settings::Training
     end
     n = length(inputs)
     return TrainingData(reduce(hcat, inputs), reduce(hcat, targets),
-        fill(settings.interpolation_weight, n), trues(n),
+        fill(settings.interpolation_weight, n), ones(n),
         fill(NaN, pressure_rows(settings.pressure), n))
 end
 
@@ -272,10 +302,20 @@ end
 The training data of `cases` with their post-stall points, and with interpolated points
 where `interpolation_weight` is positive.
 """
-function training_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings)
-    rng = StableRNG(settings.seed)
-    data = vcat(TrainingData(cases; settings.pressure),
-        post_stall_data(cases, settings, rng))
+function training_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings,
+        rng::AbstractRNG = StableRNG(settings.seed))
+    return vcat(TrainingData(cases; settings.pressure), drawn_data(cases, settings, rng))
+end
+
+"""
+    drawn_data(cases, settings, rng) -> TrainingData
+
+The post-stall points of `cases`, with interpolated points where `interpolation_weight`
+is positive, drawn from `rng`.
+"""
+function drawn_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings,
+        rng::AbstractRNG)
+    data = post_stall_data(cases, settings, rng)
     settings.interpolation_weight > 0 || return data
     return vcat(data, interpolated_data(cases, settings, rng))
 end
@@ -303,7 +343,7 @@ function LeadingFoil.Network(hidden::AbstractVector{<:Integer}, data::TrainingDa
     pairs = zip(layer_sizes[1:(end - 1)], layer_sizes[2:end])
     weights = [sqrt(6 / (n_in + n_out)) .* (2 .* rand(rng, n_out, n_in) .- 1)
                for (n_in, n_out) in pairs]
-    target_mean, target_scale = finite_mean_std(data.targets[:, data.converged])
+    target_mean, target_scale = finite_mean_std(data.targets[:, data.convergence .== 1])
     pressure_mean, pressure_scale = finite_mean_std(data.pressures)
     return Network(weights, [zeros(n_out) for (_, n_out) in pairs],
         vec(mean(data.inputs; dims = 2)), vec(std(data.inputs; dims = 2)),
@@ -330,7 +370,7 @@ end
 """
 function NormalisedData(data::TrainingData, network::Network, settings::TrainingSettings)
     n_pressure, n_samples = size(data.pressures)
-    targets = ([data.targets; data.converged'; data.pressures] .- network.output_mean) ./
+    targets = ([data.targets; data.convergence'; data.pressures] .- network.output_mean) ./
               network.output_scale
     huber_weights = [settings.output_weights * data.weights'; zeros(1, n_samples);
                      fill(settings.pressure_weight / n_pressure, n_pressure, n_samples)]
@@ -372,11 +412,14 @@ Base.getindex(data::NormalisedData, columns) = NormalisedData(data.inputs[:, col
 Trains a network on `data` with AdamW and a cosine learning-rate decay, its gradients
 by Zygote, calling `every_100_epochs` with the network so far.
 """
-function train(training_data::TrainingData, settings::TrainingSettings;
+function train(cases::AbstractVector{MasureCase}, settings::TrainingSettings;
         every_100_epochs = (epoch, network) -> nothing)
+    data_rng = StableRNG(settings.seed)
+    cfd = TrainingData(cases; settings.pressure)
+    first_data = vcat(cfd, drawn_data(cases, settings, data_rng))
     rng = StableRNG(settings.seed)
-    network = Network(settings.hidden, training_data, rng)
-    data = NormalisedData(training_data, network, settings)
+    network = Network(settings.hidden, first_data, rng)
+    data = NormalisedData(first_data, network, settings)
     # the normalisation gets no gradient, so the optimiser leaves it as it is
     optimiser = Optimisers.setup(Optimisers.AdamW(settings.initial_rate, (0.9, 0.999),
         settings.weight_decay), network)
@@ -384,6 +427,10 @@ function train(training_data::TrainingData, settings::TrainingSettings;
     total_steps = settings.epochs * cld(n_samples, settings.batch_size)
     step = 0
     for epoch in 1:settings.epochs
+        if settings.resample && epoch > 1
+            data = NormalisedData(vcat(cfd, drawn_data(cases, settings, data_rng)), network,
+                settings)
+        end
         for batch in Iterators.partition(randperm(rng, n_samples), settings.batch_size)
             step += 1
             slopes = gradient(batch_loss, AutoZygote(), network, Constant(data[batch]),
@@ -407,7 +454,7 @@ all cases whose convergence the network classifies correctly.
 function held_out_errors(network::Network, cases::AbstractVector{MasureCase})
     data = TrainingData(cases)
     output = network_output(network, data.inputs)
-    ok = data.converged
+    ok = data.convergence .== 1
     cl = output[1, ok]
     cd = exp.(output[2, ok])
     cm = output[3, ok]
@@ -585,7 +632,7 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
     report(epoch, network) = print_errors("epoch $epoch validation",
         held_out_errors(network, validation))
     training = in_set(:train)
-    seconds = @elapsed network = train(training_data(training, settings), settings;
+    seconds = @elapsed network = train(training, settings;
         every_100_epochs = report)
     write_network(joinpath(output_dir, "network.toml"), network)
     @printf("trained %s in %.0f s\n", settings.hidden, seconds)
