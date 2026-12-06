@@ -7,7 +7,7 @@ include("masure_data.jl")
 using LeadingFoil
 using LeadingFoil: read_network
 using CairoMakie, Printf, Statistics
-import MakieControlPlots
+using MakieControlPlots: plot_polars
 
 const PLOT_RE = 5e6
 

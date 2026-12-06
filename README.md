@@ -22,8 +22,7 @@ pressure_distribution(profile, 6.0, 5e6)   # (tube = …, upper = …, lower = �
 With MakieControlPlots and a Makie backend loaded, LeadingFoil's plotting extension draws profiles, polars and pressure distributions:
 
 ```julia
-using CairoMakie
-import MakieControlPlots
+using CairoMakie, MakieControlPlots
 plot_polars(profile, [1e6, 5e6, 2e7]; alpha = -10:0.25:22)
 ```
 

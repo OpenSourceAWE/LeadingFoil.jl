@@ -20,7 +20,7 @@ using PrecompileTools, TOML
 
 export LEIProfile, coefficients, post_stall_coefficients, pressure_distribution,
     profile_coordinates, TUBE_ANGLES, CANOPY_X
-export plot_profiles, plot_shape_parameters, plot_polars, plot_pressure
+export plot_profiles, plot_shape_parameters, plot_pressure
 
 include("network.jl")
 include("profile.jl")
