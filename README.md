@@ -4,7 +4,7 @@
 [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://OpenSourceAWE.github.io/LeadingFoil.jl/dev)
 [![CI](https://github.com/OpenSourceAWE/LeadingFoil.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/OpenSourceAWE/LeadingFoil.jl/actions/workflows/CI.yml?query=branch%3Amain)
 
-![Three kite profiles held out of training beside their lift and drag from -10° to 22°: the network's curves pass through the CFD's points](https://raw.githubusercontent.com/OpenSourceAWE/LeadingFoil.jl/main/docs/src/assets/lead.png)
+![Three kite profiles held out of training beside their lift and drag from -10° to 22°: the network's curves pass through the CFD's points](https://raw.githubusercontent.com/OpenSourceAWE/LeadingFoil.jl/main/docs/src/assets/preview.png)
 
 Fast, smooth aerodynamic model of leading-edge-inflatable kite profiles: a small neural network trained on Kasper Masure's RANS CFD. Above, three profiles it never saw in training, at a Reynolds number of 5e6: its lift and drag, the lines, against the CFD, the points, through stall.
 

@@ -1,6 +1,6 @@
 # LeadingFoil.jl
 
-![Three kite profiles held out of training beside their lift and drag from -10° to 22°: the network's curves pass through the CFD's points](assets/lead.png)
+![Three kite profiles held out of training beside their lift and drag from -10° to 22°: the network's curves pass through the CFD's points](assets/preview.png)
 
 Three kite profiles the network never saw in training, at a Reynolds number of 5e6: its lift and drag, the lines, against the CFD, the points, through stall.
 

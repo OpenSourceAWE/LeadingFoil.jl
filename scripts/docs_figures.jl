@@ -89,8 +89,9 @@ end
 """
     plot_lead(file, cases; Re=5e6)
 
-The README's and the home page's figure, sized for LinkedIn: three held-out shapes beside
-their lift and drag over the CFD's angles of attack, with their converged CFD as markers.
+The README's and the home page's figure, and the docs' link preview at the size preview
+cards use: three held-out shapes beside their lift and drag over the CFD's angles of
+attack, with their converged CFD as markers.
 """
 function plot_lead(file, cases; Re = 5e6)
     shapes = held_out_cambers(cases, split_shapes(cases))
@@ -119,7 +120,7 @@ files in `assets`.
 function render(run_dir = RUN_DIR, assets = ASSETS)
     mkpath(assets)
     cases = training_cases()
-    plot_lead(joinpath(assets, "lead.png"), cases)
+    plot_lead(joinpath(assets, "preview.png"), cases)
     network = read_network(joinpath(run_dir, "network.toml"))
     errors = held_out_errors(read_csv(joinpath(run_dir, "extra_trees_test.csv")), network)
     plot_accuracy(joinpath(assets, "accuracy.png"), errors)
