@@ -190,7 +190,8 @@ and `Re` are each one value or a vector, paired as in broadcasting. Where `alpha
 the trained angles of attack, -10° to 22°, they are shaded. `shapes` draws the profiles in
 a column of their own at the left. Each of `references`, a `NamedTuple` with `label`,
 `alpha`, `cl`, `cd`, `cm` and optionally `color` and `marker`, is drawn as markers; entries
-sharing a label share one legend entry. `size` is the figure's size in pixels.
+sharing a label share one legend entry, a black marker where they name their own `color`.
+`size` is the figure's size in pixels.
 """
 function MakieControlPlots.plot_polars(
         profiles::Union{LEIProfile, AbstractVector{<:LEIProfile}}, Re;
@@ -223,11 +224,13 @@ function MakieControlPlots.plot_polars(
     end
     for (k, reference) in enumerate(references)
         colour = reference_colour(reference, length(profiles) + k)
+        label = haskey(reference, :color) ? reference.label => (; color = :black) :
+            reference.label
         for (axis, key) in zip(axes, quantities)
             haskey(reference, key) || continue
             scatter!(axis, reference.alpha, getfield(reference, key); color = colour,
                 marker = reference_marker(reference, k),
-                strokecolor = :white, strokewidth = 1, label = reference.label)
+                strokecolor = :white, strokewidth = 1, label)
         end
     end
     :confidence in quantities &&
