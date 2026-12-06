@@ -1,5 +1,9 @@
 # LeadingFoil.jl
 
+![Three kite profiles held out of training beside their lift and drag from -10° to 22°: the network's curves pass through the CFD's points](assets/lead.png)
+
+Three kite profiles the network never saw in training, at a Reynolds number of 5e6: its lift and drag, the lines, against the CFD, the points, through stall.
+
 LeadingFoil gives the lift, drag and pitching moment of a leading-edge-inflatable (LEI) kite profile, and the pressure on its tube and canopy, at any angle of attack from -180° to 180°. A small neural network, evaluated in plain Julia from committed weights, learned them from the RANS CFD of about 135 000 profile, angle-of-attack and Reynolds-number combinations. One call takes about ten microseconds, and every output is smooth and differentiable in every input, so it fits inside a kite simulation or an optimiser.
 
 An LEI profile is an inflated tube at the leading edge with a single-skin canopy stretched behind it. Six parameters describe its shape:
@@ -19,10 +23,10 @@ Its coefficients come from one call, with a `confidence` that the result lies in
 map(value -> round(value; digits = 4), (; cl, cd, cm, confidence))
 ```
 
-Over the whole circle of angles of attack, the shaded band is where the network was trained on CFD; outside it, it follows a separated-flow model joined to each profile's CFD, and the confidence falls to zero:
+Over the CFD's angles of attack, -10° to 22°, the network is trained on CFD; past them it follows a separated-flow model, as [the method](method.md#Where-there-is-no-CFD) shows:
 
 ```@example home
-plot_polars(profile, 5e6)
+plot_polars(profile, 5e6; alpha = -10:0.25:22)
 ```
 
 ## How good it is

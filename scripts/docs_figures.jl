@@ -1,13 +1,13 @@
-# Renders the documentation's figures that need Masure's CFD data, and the README's, into
-# docs/src/assets:
+# Renders the documentation's figures that need Masure's CFD data, the README's among them,
+# into docs/src/assets:
 #   julia --project=scripts -t auto scripts/docs_figures.jl queries
 #   python scripts/extra_trees.py output/docs output/docs/query.csv
 #   julia --project=scripts -t auto scripts/docs_figures.jl
 include("pressure_check.jl")
 include("compare.jl")
 
-const RUN_DIR = joinpath(@__DIR__, "..", "output", "docs")
-const ASSETS = joinpath(@__DIR__, "..", "docs", "src", "assets")
+RUN_DIR = joinpath(@__DIR__, "..", "output", "docs")
+ASSETS = joinpath(@__DIR__, "..", "docs", "src", "assets")
 
 """
     write_run(run_dir)
@@ -55,27 +55,71 @@ function plot_training_points(file, cases; settings = TrainingSettings(), draws 
 end
 
 """
-    render_readme(assets=ASSETS)
+    shape_distance(family, profile)
 
-The README's profile and its polar over the whole circle at three Reynolds numbers, as
-PNG files in `assets`.
+How far a family's `(t, eta, delta, lambda)` lies from those of `profile`, each scaled by
+its trained span.
 """
-function render_readme(assets = ASSETS)
-    profile = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
-    save(joinpath(assets, "readme_profile.png"), plot_profiles(profile); px_per_unit = 1.5)
-    save(joinpath(assets, "readme_polar.png"), plot_polars(profile, [1e6, 5e6, 2e7]);
-        px_per_unit = 1.5)
+shape_distance(family, profile) =
+    sum(abs.(family .- (profile.t, profile.eta, profile.delta, profile.lambda)) ./
+        (0.1, 0.3, 8.0, 0.3))
+
+"""
+    held_out_cambers(cases, split; near) -> Vector{LEIProfile}
+
+The lowest, a middle and the highest camber of the held-out shapes that differ in camber
+alone, from the family whose cambers span widest, the one nearest the profile `near`
+among equals.
+"""
+function held_out_cambers(cases, split;
+        near = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2))
+    families = Dict{NTuple{4, Float64}, Vector{Float64}}()
+    for ((t, eta, kappa, delta, lambda), set) in split
+        set == :test && push!(get!(families, (t, eta, delta, lambda), Float64[]), kappa)
+    end
+    filter!(family -> length(family[2]) >= 3, families)
+    family = argmax(collect(keys(families))) do key
+        (maximum(families[key]) - minimum(families[key]), -shape_distance(key, near))
+    end
+    kappas = sort(families[family])
+    return [LEIProfile(family[1], family[2], kappa, family[3], family[4], first(cases).phi)
+            for kappa in kappas[[1, cld(length(kappas), 2), end]]]
+end
+
+"""
+    plot_lead(file, cases; Re=5e6)
+
+The README's and the home page's figure, sized for LinkedIn: three held-out shapes beside
+their lift and drag over the CFD's angles of attack, with their converged CFD as markers.
+"""
+function plot_lead(file, cases; Re = 5e6)
+    shapes = held_out_cambers(cases, split_shapes(cases))
+    references = map(enumerate(shapes)) do (i, shape)
+        polar = filter(case -> profile(case) == shape && case.Re == Re && converged(case),
+            cases)
+        (; training_reference("CFD, held out of training", TrainingData(polar))...,
+            color = Makie.wong_colors()[i], marker = :circle)
+    end
+    labels = ["camber $(round(Int, 100 * shape.kappa)) %" for shape in shapes]
+    theme = Theme(fontsize = 30, Lines = (linewidth = 3.5,), Scatter = (markersize = 15,))
+    figure = with_theme(theme) do
+        plot_polars(shapes, Re; alpha = -10:0.1:22, labels, references,
+            quantities = (:cl, :cd), shapes = true, size = (1200, 627),
+            title = "A neural network that reproduces the CFD of kite profiles")
+    end
+    save(file, figure; px_per_unit = 2)
 end
 
 """
     render(run_dir=RUN_DIR, assets=ASSETS)
 
-Every figure of the documentation that needs the CFD data, and the README's, as PNG files
-in `assets`.
+Every figure of the documentation that needs the CFD data, the README's among them, as PNG
+files in `assets`.
 """
 function render(run_dir = RUN_DIR, assets = ASSETS)
     mkpath(assets)
-    render_readme(assets)
+    cases = training_cases()
+    plot_lead(joinpath(assets, "lead.png"), cases)
     network = read_network(joinpath(run_dir, "network.toml"))
     errors = held_out_errors(read_csv(joinpath(run_dir, "extra_trees_test.csv")), network)
     plot_accuracy(joinpath(assets, "accuracy.png"), errors)
@@ -84,7 +128,7 @@ function render(run_dir = RUN_DIR, assets = ASSETS)
     plot_polar(joinpath(assets, "held_out_polar.png"), polar, trees[1:length(polar)],
         read_csv(joinpath(run_dir, "cases.csv")), network)
     check(joinpath(run_dir, "network.toml"), joinpath(assets, "held_out_pressure.png"))
-    plot_training_points(joinpath(assets, "training_points.png"), training_cases())
+    plot_training_points(joinpath(assets, "training_points.png"), cases)
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
