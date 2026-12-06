@@ -59,6 +59,15 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
         @test all(point.confidence < 0.01 for point in outside)
     end
 
+    @testset "confidence falls gradually from the CFD's last angles of attack" begin
+        for Re in (1e6, 5e6, 2e7), (edge, outward) in ((-10.0, -1.0), (22.0, 1.0))
+            confidence = [coefficients(PROFILE, edge + outward * step, Re).confidence
+                          for step in 0:6]
+            @test confidence[3] < 0.9
+            @test maximum(-diff(confidence)) < 0.4
+        end
+    end
+
     @testset "far past stall the network follows the post-stall model" begin
         for alpha in (-150.0, -60.0, 50.0, 85.0, 120.0, 175.0), Re in (1e6, 2e7)
             result = coefficients(PROFILE, alpha, Re)

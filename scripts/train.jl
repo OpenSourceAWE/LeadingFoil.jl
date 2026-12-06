@@ -16,7 +16,7 @@ Network size and optimiser settings of one training run.
 """
 Base.@kwdef struct TrainingSettings
     "widths of the hidden layers"
-    hidden::Vector{Int} = [64, 64, 64, 64]
+    hidden::Vector{Int} = [128, 128, 128, 128]
     epochs::Int = 1000
     batch_size::Int = 512
     "learning rate at the start, decaying along a cosine to `final_rate`"
@@ -44,14 +44,12 @@ Base.@kwdef struct TrainingSettings
     post_stall_far::Int = 4
     "loss weight of a post-stall point against a converged CFD case"
     post_stall_weight::Float64 = 0.1
-    "angle [deg] past the CFD's last angle of attack over which the convergence label falls by e; zero labels every point past it not converged"
-    confidence_width::Float64 = 0.0
-    "points per polar on each side between the CFD's last angle and the first post-stall point, with a convergence label only"
-    edge_points::Int = 0
-    "whether the post-stall, edge and interpolated points are drawn afresh every epoch"
-    resample::Bool = false
+    "angle [deg] past the CFD's last angle of attack over which the convergence label falls"
+    confidence_width::Float64 = 3.0
+    "points per polar on each side inside the post-stall gap, with a convergence label only"
+    edge_points::Int = 2
     "gap [deg] between neighbouring converged CFD angles past which a point is interpolated"
-    interpolation_gap::Float64 = 2.0
+    interpolation_gap::Float64 = 1.5
     "loss weight of an interpolated point against a converged CFD case"
     interpolation_weight::Float64 = 0.3
     seed::Int = 1
@@ -184,8 +182,8 @@ end
 """
     edge_label(alpha, polar, edges, width)
 
-Convergence label at `alpha` [deg] past the CFD's angle `edges`: the convergence of the
-`polar`'s case at the nearer edge, falling by e every `width` degrees past it.
+Convergence label at `alpha` [deg] past the CFD's angles `edges`: the convergence of the
+`polar`'s case at the nearer edge times exp(-(distance / `width`)²).
 """
 function edge_label(alpha, polar, edges, width)
     past_high, past_low = mod(alpha - edges.high, 360), mod(edges.low - alpha, 360)
@@ -198,36 +196,36 @@ end
 """
     post_stall_data(cases, settings, rng) -> TrainingData
 
-Training points past the CFD of every polar in `cases` with a converged case, on Truong's
-model joined to that polar, with the [`edge_label`](@ref) and without pressure targets;
-and `edge_points` on each side between the CFD and the post-stall points with that label
+Training points past the CFD of every polar in `cases` with a converged case, each with
+its [`edge_label`](@ref) and without pressure targets: post-stall points on Truong's model
+joined to that polar, and `edge_points` per side inside the post-stall gap with the label
 alone.
 """
 function post_stall_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings,
         rng::AbstractRNG)
     edges = NamedTuple{(:low, :high)}(extrema(c -> c.alpha, cases))
-    inputs, targets, labels = Vector{Float64}[], Vector{Float64}[], Float64[]
-    weights = Float64[]
+    gap = settings.post_stall_gap
+    inputs, targets = Vector{Float64}[], Vector{Float64}[]
+    weights, labels = Float64[], Float64[]
     groups = polars(cases)
     for key in sort(collect(keys(groups)))
         polar = groups[key]
         any(converged, polar) || continue
-        add(alpha, target, weight) = (push!(inputs, network_input(profile(first(polar)),
-                alpha, first(polar).Re)); push!(targets, target); push!(weights, weight);
-            push!(labels, edge_label(alpha, polar, edges, settings.confidence_width)))
-        for alpha in post_stall_angles(rng, edges, settings)
-            add(alpha, joined_post_stall(alpha, polar, settings.post_stall_decay),
-                settings.post_stall_weight)
+        post_stall = post_stall_angles(rng, edges, settings)
+        edge = [edges.high .+ gap .* rand(rng, settings.edge_points);
+                edges.low .- gap .* rand(rng, settings.edge_points)]
+        for alpha in [post_stall; edge]
+            push!(inputs, network_input(profile(first(polar)), alpha, first(polar).Re))
+            push!(labels, edge_label(alpha, polar, edges, settings.confidence_width))
         end
-        gap = settings.post_stall_gap
-        for alpha in [edges.high .+ gap .* rand(rng, settings.edge_points);
-                      edges.low .- gap .* rand(rng, settings.edge_points)]
-            add(alpha, fill(NaN, 3), 0.0)
-        end
+        append!(targets, [joined_post_stall(alpha, polar, settings.post_stall_decay)
+                          for alpha in post_stall])
+        append!(targets, fill(fill(NaN, 3), length(edge)))
+        append!(weights, fill(settings.post_stall_weight, length(post_stall)))
+        append!(weights, zeros(length(edge)))
     end
-    n = length(inputs)
     return TrainingData(reduce(hcat, inputs), reduce(hcat, targets), weights, labels,
-        fill(NaN, pressure_rows(settings.pressure), n))
+        fill(NaN, pressure_rows(settings.pressure), length(inputs)))
 end
 
 """
@@ -302,20 +300,10 @@ end
 The training data of `cases` with their post-stall points, and with interpolated points
 where `interpolation_weight` is positive.
 """
-function training_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings,
-        rng::AbstractRNG = StableRNG(settings.seed))
-    return vcat(TrainingData(cases; settings.pressure), drawn_data(cases, settings, rng))
-end
-
-"""
-    drawn_data(cases, settings, rng) -> TrainingData
-
-The post-stall points of `cases`, with interpolated points where `interpolation_weight`
-is positive, drawn from `rng`.
-"""
-function drawn_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings,
-        rng::AbstractRNG)
-    data = post_stall_data(cases, settings, rng)
+function training_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings)
+    rng = StableRNG(settings.seed)
+    data = vcat(TrainingData(cases; settings.pressure),
+        post_stall_data(cases, settings, rng))
     settings.interpolation_weight > 0 || return data
     return vcat(data, interpolated_data(cases, settings, rng))
 end
@@ -412,14 +400,11 @@ Base.getindex(data::NormalisedData, columns) = NormalisedData(data.inputs[:, col
 Trains a network on `data` with AdamW and a cosine learning-rate decay, its gradients
 by Zygote, calling `every_100_epochs` with the network so far.
 """
-function train(cases::AbstractVector{MasureCase}, settings::TrainingSettings;
+function train(training_data::TrainingData, settings::TrainingSettings;
         every_100_epochs = (epoch, network) -> nothing)
-    data_rng = StableRNG(settings.seed)
-    cfd = TrainingData(cases; settings.pressure)
-    first_data = vcat(cfd, drawn_data(cases, settings, data_rng))
     rng = StableRNG(settings.seed)
-    network = Network(settings.hidden, first_data, rng)
-    data = NormalisedData(first_data, network, settings)
+    network = Network(settings.hidden, training_data, rng)
+    data = NormalisedData(training_data, network, settings)
     # the normalisation gets no gradient, so the optimiser leaves it as it is
     optimiser = Optimisers.setup(Optimisers.AdamW(settings.initial_rate, (0.9, 0.999),
         settings.weight_decay), network)
@@ -427,10 +412,6 @@ function train(cases::AbstractVector{MasureCase}, settings::TrainingSettings;
     total_steps = settings.epochs * cld(n_samples, settings.batch_size)
     step = 0
     for epoch in 1:settings.epochs
-        if settings.resample && epoch > 1
-            data = NormalisedData(vcat(cfd, drawn_data(cases, settings, data_rng)), network,
-                settings)
-        end
         for batch in Iterators.partition(randperm(rng, n_samples), settings.batch_size)
             step += 1
             slopes = gradient(batch_loss, AutoZygote(), network, Constant(data[batch]),
@@ -632,7 +613,7 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
     report(epoch, network) = print_errors("epoch $epoch validation",
         held_out_errors(network, validation))
     training = in_set(:train)
-    seconds = @elapsed network = train(training, settings;
+    seconds = @elapsed network = train(training_data(training, settings), settings;
         every_100_epochs = report)
     write_network(joinpath(output_dir, "network.toml"), network)
     @printf("trained %s in %.0f s\n", settings.hidden, seconds)
