@@ -42,7 +42,7 @@ plot_polars(profile, 5e6; alpha = -10:0.25:22)
 
 ## How good it is
 
-On 518 profile shapes held out of training, 18 804 converged CFD cases, the network's mean absolute error is 0.012 in lift, 0.0015 in drag and 0.0019 in moment coefficient: 1.7 to 4.5 times smaller than that of Masure's Extra-Trees regression refitted on the same training shapes, in every coefficient, at every Reynolds number and in stall.
+On 518 profile shapes held out of training, 18 804 converged CFD cases, the network's mean absolute error is 0.0099 in lift, 0.00135 in drag and 0.0016 in moment coefficient: 2.1 to 5.2 times smaller than that of Masure's Extra-Trees regression refitted on the same training shapes, in every coefficient, at every Reynolds number and in stall.
 
 ![Mean absolute error of LeadingFoil and Extra-Trees on the held-out CFD shapes](assets/accuracy.png)
 

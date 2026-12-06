@@ -42,7 +42,7 @@ The [documentation](https://OpenSourceAWE.github.io/LeadingFoil.jl/stable) shows
 
 ## The model
 
-A fully connected network with 9 inputs, four hidden layers of 64 swish units and 89 linear outputs, 18 905 weights and biases in all. The trained weights are in [`data/network.toml`](data/network.toml), and [`src/network.jl`](src/network.jl) evaluates them in plain Julia. As in NeuralFoil, no machine-learning framework is used at run time: the package depends on TOML alone.
+A fully connected network with 9 inputs, four hidden layers of 128 swish units and 89 linear outputs, 62 297 weights and biases in all. The trained weights are in [`data/network.toml`](data/network.toml), and [`src/network.jl`](src/network.jl) evaluates them in plain Julia. As in NeuralFoil, no machine-learning framework is used at run time: the package depends on TOML alone.
 
 ## Inputs and outputs
 
@@ -56,12 +56,12 @@ A fully connected network with 9 inputs, four hidden layers of 64 swish units an
 - **Past the CFD's angles**: points from Truong's separated-flow model ([`src/post_stall.jl`](src/post_stall.jl)), joined to each polar's last converged CFD values, so one network covers -180° to 180°.
 - **Between the CFD's angles**: points on a shape-preserving interpolation of each polar, so the lift does not dip between two angles across which the CFD's rises.
 - [`scripts/train.jl`](scripts/train.jl) trains the network in plain Julia. It uses a Huber loss on the coefficients and the pressure, a cross-entropy loss on whether each CFD case converged, and AdamW. Whole shapes are held out for testing: 15 % of the shapes, with all their angles and Reynolds numbers.
-- On those held-out shapes the mean absolute error is 0.0116 in lift, 0.0015 in drag and 0.0019 in moment. For Masure's Extra-Trees regression, trained on the same shapes, it is 0.0285, 0.0041 and 0.0042 ([`scripts/compare.jl`](scripts/compare.jl)).
+- On those held-out shapes the mean absolute error is 0.0099 in lift, 0.00135 in drag and 0.0016 in moment. For Masure's Extra-Trees regression, trained on the same shapes, it is 0.0285, 0.0041 and 0.0042 ([`scripts/compare.jl`](scripts/compare.jl)).
 
 ## Limits
 
 - Confidence drops outside the trained ranges, at any `phi` other than 0.65, and near 18°–22°, where the CFD often did not converge.
-- Past -10° and 22° the coefficients come from the separated-flow model, not from CFD, and confidence there is close to zero.
+- Past -10° and 22° the coefficients come from the separated-flow model, not from CFD, and confidence falls from one at the CFD's last angle to close to zero 5° past it.
 - The pressure is learned from the CFD alone, so it is not trained past the CFD's angles. Skin friction is not returned.
 
 ## Citing the training data
