@@ -9,8 +9,7 @@ LeadingFoil gives the lift, drag and pitching moment of a leading-edge-inflatabl
 An LEI profile is an inflated tube at the leading edge with a single-skin canopy stretched behind it. Six parameters describe its shape:
 
 ```@example home
-using CairoMakie, LeadingFoil
-import MakieControlPlots
+using CairoMakie, LeadingFoil, MakieControlPlots
 CairoMakie.activate!(type = "png")
 profile = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
 plot_profiles(profile)
@@ -53,4 +52,4 @@ The dataset will be available from this Zenodo deposit, so anyone can retrain th
 
 ## Plotting
 
-The plots on these pages come from LeadingFoil's Makie extension, which loads once `MakieControlPlots` and a Makie backend are loaded beside LeadingFoil; LeadingFoil itself does not depend on Makie. Load MakieControlPlots with `import` rather than `using`, since it exports its own `save`. Every plotting function returns a Makie `Figure`.
+The plots on these pages come from LeadingFoil's Makie extension, which loads once `MakieControlPlots` and a Makie backend are loaded beside LeadingFoil; LeadingFoil itself does not depend on Makie. Load MakieControlPlots with `using`: [`plot_polars`](@ref) is MakieControlPlots' own function, which LeadingFoil adds a method to for its profiles. Makie and MakieControlPlots both export `save` and `plot`, so call those qualified, as `Makie.save`, where both are loaded. Every plotting function returns a Makie `Figure`.

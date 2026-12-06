@@ -3,8 +3,7 @@
 [`coefficients`](@ref) gives the lift, drag and quarter-chord pitching moment coefficients, nose up positive, of a profile at an angle of attack in degrees and a Reynolds number, with a `confidence` between 0 and 1. [`plot_polars`](@ref) draws them over any range of angles of attack, the trained angles shaded where the range leaves them:
 
 ```@example polars
-using CairoMakie, LeadingFoil
-import MakieControlPlots
+using CairoMakie, LeadingFoil, MakieControlPlots
 CairoMakie.activate!(type = "png")
 profile = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
 plot_polars(profile, [1e6, 5e6, 2e7]; alpha = -20:0.25:40)

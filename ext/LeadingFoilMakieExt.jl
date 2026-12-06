@@ -180,9 +180,23 @@ function stacked_shapes!(axis, profiles)
     hidespines!(axis)
 end
 
-function LeadingFoil.plot_polars(profiles, Re; alpha = -180:0.5:180, labels = nothing,
-        references = (), network::Network = NETWORK, title = "",
-        quantities = (:cl, :cd, :cm, :confidence), shapes = false, size = nothing)
+"""
+    plot_polars(profiles, Re; alpha=-180:0.5:180, labels, references=(), network=NETWORK,
+        title="", quantities=(:cl, :cd, :cm, :confidence), shapes=false, size) -> Figure
+
+`quantities` of [`coefficients`](@ref) against `alpha` [deg], one panel each and one curve
+per profile and Reynolds number: `profiles`, an [`LEIProfile`](@ref) or a vector of them,
+and `Re` are each one value or a vector, paired as in broadcasting. Where `alpha` leaves
+the trained angles of attack, -10° to 22°, they are shaded. `shapes` draws the profiles in
+a column of their own at the left. Each of `references`, a `NamedTuple` with `label`,
+`alpha`, `cl`, `cd`, `cm` and optionally `color` and `marker`, is drawn as markers; entries
+sharing a label share one legend entry. `size` is the figure's size in pixels.
+"""
+function MakieControlPlots.plot_polars(
+        profiles::Union{LEIProfile, AbstractVector{<:LEIProfile}}, Re;
+        alpha = -180:0.5:180, labels = nothing, references = (), network::Network = NETWORK,
+        title = "", quantities = (:cl, :cd, :cm, :confidence), shapes = false,
+        size = nothing)
     pairs = tuple.(profiles isa LEIProfile ? [profiles] : profiles, Re)
     profiles, Re = first.(pairs), last.(pairs)
     labels = something(labels, default_labels(profiles, Re))

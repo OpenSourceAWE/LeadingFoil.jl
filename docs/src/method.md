@@ -34,8 +34,7 @@ The CFD covers 13 angles of attack from -10° to 22°. Two kinds of points stand
 Over the whole circle, a profile's polar is the CFD's inside the shaded band and the separated-flow model's outside it. The `confidence` there is the network's probability that the CFD converged times ``e^{-(d/5^\circ)^2}``, `d` being how far the angle of attack lies outside -10° to 22°: 0.37 at 5° outside and 0.02 at 10°, so it is close to zero over most of the circle.
 
 ```@example method
-using CairoMakie, LeadingFoil
-import MakieControlPlots
+using CairoMakie, LeadingFoil, MakieControlPlots
 CairoMakie.activate!(type = "png")
 profile = LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
 plot_polars(profile, [1e6, 5e6, 2e7])

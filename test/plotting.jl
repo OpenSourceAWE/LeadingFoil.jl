@@ -1,5 +1,5 @@
 using CairoMakie
-import MakieControlPlots
+using MakieControlPlots
 CairoMakie.activate!()
 
 """
@@ -12,6 +12,15 @@ line_data(axis) = [plot[1][] for plot in axis.scene.plots if plot isa Lines]
 axes_of(figure) = [block for block in figure.content if block isa Axis]
 
 @testset "plots" begin
+    @testset "loaded together, LeadingFoil and MakieControlPlots clash in no name" begin
+        user = Module()
+        Core.eval(user, :(using LeadingFoil, MakieControlPlots))
+        @test all(name -> isdefined(user, name), names(LeadingFoil))
+        @test Core.eval(user, :(plot_polars($PROFILE, 5e6; alpha = -10:2.0:22))) isa Figure
+        @test Core.eval(user, :(plot_polars((alpha = [0.0, 4.0], cl = [0.1, 0.5])))) isa
+              MakieControlPlots.PlotX
+    end
+
     @testset "polars draw the coefficients of every profile and Reynolds number" begin
         profiles = [PROFILE, LEIProfile(0.1, 0.2, 0.14, -2.0, 0.2, 0.65)]
         figure = plot_polars(profiles, 5e6; alpha = -180:10.0:180)

@@ -10,7 +10,7 @@ The first release.
 - `pressure_distribution(profile, alpha, Re)`: pressure coefficients on the tube (`TUBE_ANGLES`) and both canopy faces (`CANOPY_X`), and the load across the canopy, from the same network.
 - `profile_coordinates(profile)`: the tube and canopy of a profile, by Masure's profile generator.
 - The trained weights in `data/network.toml`, evaluated in plain Julia: the package depends on TOML and PrecompileTools alone, and its first `Float64` call in a session takes well under a millisecond.
-- Plotting, in a package extension loaded with MakieControlPlots and a Makie backend: `plot_profiles`, `plot_shape_parameters`, `plot_polars` and `plot_pressure`.
+- Plotting, in a package extension loaded with MakieControlPlots and a Makie backend: `plot_profiles`, `plot_shape_parameters` and `plot_pressure`, and a method of MakieControlPlots' `plot_polars` for `LEIProfile`s, so `using LeadingFoil, MakieControlPlots` leaves both packages' `plot_polars` usable.
 - Documentation at https://OpenSourceAWE.github.io/LeadingFoil.jl, opening on held-out profiles against the CFD: accuracy against the CFD and Masure's Extra-Trees, the profile shape, polars, pressure, and the method.
 - `CITATION.cff`, citing the training data's sources: Masure's MSc thesis (TU Delft, 2025), Poland et al. (Wind Energy Science, 2026) and the Zenodo deposit of the CFD dataset.
 - Licensed LGPL-3.0-only, the weights included; the profile generator ported from Vortex-Step-Method keeps its MIT notice as well.

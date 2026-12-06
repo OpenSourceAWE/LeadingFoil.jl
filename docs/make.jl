@@ -1,8 +1,8 @@
 using Documenter, DocumenterMermaid, LeadingFoil
-using CairoMakie
-import MakieControlPlots
+using CairoMakie, MakieControlPlots
 
-makedocs(; sitename = "LeadingFoil.jl", modules = [LeadingFoil], checkdocs = :exports,
+makedocs(; sitename = "LeadingFoil.jl", checkdocs = :exports,
+    modules = [LeadingFoil, Base.get_extension(LeadingFoil, :LeadingFoilMakieExt)],
     remotes = nothing,
     format = Documenter.HTML(; prettyurls = get(ENV, "CI", "false") == "true",
         canonical = "https://OpenSourceAWE.github.io/LeadingFoil.jl/stable",

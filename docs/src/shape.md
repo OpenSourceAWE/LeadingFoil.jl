@@ -3,8 +3,7 @@
 [`LEIProfile`](@ref) holds the six shape parameters of the profile generator of Masure's MSc thesis, under the names of VortexStepMethod.jl's geometry YAML: tube diameter `t`, chordwise position `eta` and height `kappa` of maximum camber, trailing-edge reflex angle `delta` in degrees, camber tension `lambda` and leading-edge tension `phi`, all but `delta` relative to the chord. [`profile_coordinates`](@ref) builds the shape they describe, as the CFD meshed it: the tube circle and the canopy from where it leaves the tube to the trailing edge.
 
 ```@example shape
-using CairoMakie, LeadingFoil
-import MakieControlPlots
+using CairoMakie, LeadingFoil, MakieControlPlots
 CairoMakie.activate!(type = "png")
 (; tube, canopy) = profile_coordinates(LEIProfile(t = 0.1, eta = 0.2, kappa = 0.1,
     delta = -2, lambda = 0.2))
