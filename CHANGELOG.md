@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## LeadingFoil v0.1.0 2026-12-07
 
 The first release.
 
