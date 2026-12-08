@@ -17,7 +17,7 @@ function held_out_rows(name, seed, seconds, network, held_out, settings)
         deviation = post_stall_deviation(network, cases, settings)
         stall = stall_difference(network, cases)
         join((name, seed, round(seconds), set, errors.cl, errors.cd, errors.cm,
-                pressure_error(network, pressure), count(>(0.005), falls),
+                held_out_errors(network, pressure).cp, count(>(0.005), falls),
                 count(>(0.02), falls), mean(falls), deviation.cl.p90,
                 deviation.log_cd.p90, deviation.cm.p90, stall.cl_max..., stall.alpha...),
             ',')
