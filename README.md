@@ -18,7 +18,7 @@ LeadingFoil needs [Julia](https://julialang.org/downloads/) 1.12 or later. In th
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/OpenSourceAWE/LeadingFoil.jl")
+Pkg.add("LeadingFoil")
 Pkg.add(["MakieControlPlots", "CairoMakie"])   # only for the plots
 ```
 
