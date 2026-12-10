@@ -18,13 +18,14 @@ middle and the high end of the trained range of that parameter, the others held.
 function plot_shape_parameters end
 
 """
-    plot_pressure(profile, alpha, Re; labels, references=(), network=NETWORK,
+    plot_pressure(profile, alpha, Re; labels, references=(), model_size=:large, network,
         title="") -> Figure
 
 [`pressure_distribution`](@ref) of `profile` at each angle of attack in `alpha` [deg]: the
 pressure coefficient round the tube against [`TUBE_ANGLES`](@ref), on both canopy faces
 against [`CANOPY_X`](@ref), and the load across the canopy, beside the profile's shape.
 Each of `references`, a `NamedTuple` with `label`, `tube_angle`, `tube`, `upper_x`,
-`upper`, `lower_x`, `lower` and optionally `color`, is drawn as markers.
+`upper`, `lower_x`, `lower` and optionally `color`, is drawn as markers. `model_size` and
+`network` are those of [`coefficients`](@ref).
 """
 function plot_pressure end

@@ -19,7 +19,8 @@ function write_run(run_dir)
     mkpath(run_dir)
     cases = training_cases()
     write_cases(joinpath(run_dir, "cases.csv"), cases, split_shapes(cases))
-    cp(LeadingFoil.WEIGHTS_FILE, joinpath(run_dir, "network.toml"); force = true)
+    cp(LeadingFoil.weights_file(LeadingFoil.DEFAULT_MODEL_SIZE),
+        joinpath(run_dir, "network.toml"); force = true)
     queries(run_dir)
 end
 

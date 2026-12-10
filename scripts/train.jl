@@ -377,17 +377,30 @@ huber(x, delta) = abs(x) <= delta ? x^2 / 2 : delta * (abs(x) - delta / 2)
 cross_entropy(logit, label) = max(logit, 0) - logit * label + log1p(exp(-abs(logit)))
 
 """
-    batch_loss(network, batch, settings)
+    loss_terms(network, batch, settings) -> (coefficients, convergence)
 
-Mean over the samples of `batch` of the weighted Huber losses of the outputs of `network`,
-plus the weighted cross-entropy of its convergence logit.
+Means over the samples of `batch` of the weighted Huber losses of the coefficient and
+pressure outputs of `network`, and of the cross-entropy of its convergence logit.
 """
-function batch_loss(network::Network, batch::NormalisedData, settings::TrainingSettings)
+function loss_terms(network::Network, batch::NormalisedData,
+        settings::TrainingSettings)
     output = normalised_output(network, batch.inputs)
     errors = output .- batch.targets
     huber_loss = sum(batch.huber_weights .* huber.(errors, settings.huber_delta))
     convergence_loss = sum(cross_entropy.(output[4, :], batch.targets[4, :]))
-    return (huber_loss + settings.confidence_weight * convergence_loss) / size(output, 2)
+    n_samples = size(output, 2)
+    return (coefficients = huber_loss / n_samples, convergence = convergence_loss / n_samples)
+end
+
+"""
+    batch_loss(network, batch, settings)
+
+The training loss of `network` on `batch`: its [`loss_terms`](@ref), the convergence term
+weighted by `confidence_weight`.
+"""
+function batch_loss(network::Network, batch::NormalisedData, settings::TrainingSettings)
+    terms = loss_terms(network, batch, settings)
+    return terms.coefficients + settings.confidence_weight * terms.convergence
 end
 
 """
@@ -475,8 +488,9 @@ snapshot(network::Network) = Network(copy.(network.weights), copy.(network.biase
         -> (network, history)
 
 Trains on the cases `training` and returns the network of the checkpoint, one every
-`every` epochs, with the lowest training loss on the cases `validation`, and a table of
-that loss and the [`held_out_errors`](@ref) on the CFD of both sets at each checkpoint.
+`every` epochs, with the lowest coefficient and pressure loss on the cases `validation`,
+and a table of both [`loss_terms`](@ref) there and the [`held_out_errors`](@ref) on the
+CFD of both sets at each checkpoint.
 """
 function train_with_validation(training::AbstractVector{MasureCase},
         validation::AbstractVector{MasureCase}, settings::TrainingSettings; every = 20)
@@ -486,12 +500,12 @@ function train_with_validation(training::AbstractVector{MasureCase},
         checkpoint = (epoch, network) -> push!(checkpoints, epoch => snapshot(network)))
     training_cfd = data[eachindex(training)]
     validation_cfd = TrainingData(validation; settings.pressure)
-    history = [(; epoch, validation_loss = batch_loss(network,
+    history = [(; epoch, validation_loss = loss_terms(network,
                     NormalisedData(validation_cfd, network, settings), settings),
                    train = held_out_errors(network, training_cfd),
                    validation = held_out_errors(network, validation_cfd))
                for (epoch, network) in checkpoints]
-    best = argmin([row.validation_loss for row in history])
+    best = argmin([row.validation_loss.coefficients for row in history])
     return last(checkpoints[best]), history
 end
 
@@ -503,10 +517,11 @@ Writes the table of [`train_with_validation`](@ref) to CSV, one row per checkpoi
 function write_history(file, history)
     keys = (:cl, :cd, :cm, :cp, :convergence)
     open(file, "w") do io
-        println(io, join(["epoch"; "validation_loss";
+        println(io, join(["epoch"; "validation_coefficient_loss";
+                "validation_convergence_loss";
                 ["$(set)_$key" for set in (:train, :validation) for key in keys]], ','))
         for row in history
-            println(io, join((row.epoch, row.validation_loss,
+            println(io, join((row.epoch, row.validation_loss...,
                     (getfield(getfield(row, set), key)
                      for set in (:train, :validation) for key in keys)...), ','))
         end

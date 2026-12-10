@@ -37,8 +37,8 @@ function study(output_dir, weights; seeds = 1:2)
     println(log, "weight,seed,seconds,set,cl,cd,cm,cp,wiggle_005,wiggle_02,wiggle_mean,",
         "post_stall_cl_p90,post_stall_log_cd_p90,post_stall_cm_p90,cl_max_median,",
         "cl_max_p90,stall_alpha_median,stall_alpha_p90")
-    println.(log, held_out_rows("shipped", 0, 0.0, LeadingFoil.NETWORK, held_out,
-        TrainingSettings()))
+    shipped = LeadingFoil.NETWORKS[LeadingFoil.DEFAULT_MODEL_SIZE]
+    println.(log, held_out_rows("shipped", 0, 0.0, shipped, held_out, TrainingSettings()))
     log_lock = ReentrantLock()
     runs = [(weight, seed) for weight in weights for seed in seeds]
     Threads.@threads :dynamic for i in eachindex(runs)
