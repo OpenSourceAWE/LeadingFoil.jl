@@ -36,7 +36,7 @@ include("plotting.jl")
 Sizes of the trained networks, from the fastest to the most accurate, as the
 `model_size` of [`coefficients`](@ref) and [`pressure_distribution`](@ref).
 """
-const MODEL_SIZES = (:large,)
+const MODEL_SIZES = (:small, :medium, :large)
 
 """
     DEFAULT_MODEL_SIZE
