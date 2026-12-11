@@ -19,7 +19,7 @@ module LeadingFoil
 using PrecompileTools, TOML
 
 export LEIProfile, coefficients, post_stall_coefficients, pressure_distribution,
-    profile_coordinates, TUBE_ANGLES, CANOPY_X
+    profile_coordinates, TUBE_ANGLES, CANOPY_X, MODEL_SIZES
 export plot_profiles, plot_shape_parameters, plot_pressure
 
 include("network.jl")
@@ -31,20 +31,35 @@ include("pressure.jl")
 include("plotting.jl")
 
 """
-    WEIGHTS_FILE
+    MODEL_SIZES
 
-The TOML file holding the trained network.
+Sizes of the trained networks, from the fastest to the most accurate, as the
+`model_size` of [`coefficients`](@ref) and [`pressure_distribution`](@ref).
 """
-const WEIGHTS_FILE = joinpath(pkgdir(LeadingFoil), "data", "network.toml")
-
-include_dependency(WEIGHTS_FILE)
+const MODEL_SIZES = (:small, :medium, :large)
 
 """
-    NETWORK
+    DEFAULT_MODEL_SIZE
 
-The trained network [`coefficients`](@ref) uses unless given another.
+The size of the network [`coefficients`](@ref) uses unless given another.
 """
-const NETWORK = read_network(WEIGHTS_FILE)
+const DEFAULT_MODEL_SIZE = :large
+
+"""
+    weights_file(model_size)
+
+The TOML file holding the trained network of `model_size`.
+"""
+weights_file(model_size) = joinpath(pkgdir(LeadingFoil), "data", "network_$model_size.toml")
+
+foreach(include_dependency ∘ weights_file, MODEL_SIZES)
+
+"""
+    NETWORKS
+
+The trained networks by size.
+"""
+const NETWORKS = NamedTuple{MODEL_SIZES}(read_network.(weights_file.(MODEL_SIZES)))
 
 include("precompile.jl")
 

@@ -42,7 +42,19 @@ The [documentation](https://OpenSourceAWE.github.io/LeadingFoil.jl/stable) shows
 
 ## The model
 
-A fully connected network with 9 inputs, four hidden layers of 64 swish units and 89 linear outputs, 18 905 weights and biases in all. The trained weights are in [`data/network.toml`](data/network.toml), and [`src/network.jl`](src/network.jl) evaluates them in plain Julia. As in NeuralFoil, no machine-learning framework is used at run time: the package depends on TOML alone.
+A fully connected network with 9 inputs, hidden layers of swish units and 89 linear outputs, trained in three sizes. The `model_size` keyword chooses one, as in NeuralFoil, trading speed for accuracy:
+
+| `model_size` | hidden layers | weights | held-out lift error | one evaluation |
+|---|---|---|---|---|
+| `:small` | 4 × 32 | 6 425 | 0.0176 | 2.1 µs |
+| `:medium` | 6 × 64 | 27 225 | 0.0105 | 6.0 µs |
+| `:large` (default) | 4 × 128 | 62 297 | 0.0099 | 9.5 µs |
+
+```julia
+coefficients(profile, 5.0, 1e6; model_size = :small)
+```
+
+The trained weights are in [`data/`](data), and [`src/network.jl`](src/network.jl) evaluates them in plain Julia. As in NeuralFoil, no machine-learning framework is used at run time: the package depends on TOML alone.
 
 ## Inputs and outputs
 
@@ -55,13 +67,13 @@ A fully connected network with 9 inputs, four hidden layers of 64 swish units an
 - Masure's RANS CFD: 135 083 cases, three Reynolds numbers (1e6, 5e6, 2e7) and angles of attack from -10° to 22°. The shapes span `t` 0.03–0.12, `eta` 0.08–0.4, `kappa` 0.04–0.16, `delta` -8°–0° and `lambda` 0.1–0.4, at `phi` 0.65.
 - **Past the CFD's angles**: points from Truong's separated-flow model ([`src/post_stall.jl`](src/post_stall.jl)), joined to each polar's last converged CFD values, so one network covers -180° to 180°.
 - **Between the CFD's angles**: points on a shape-preserving interpolation of each polar, so the lift does not dip between two angles across which the CFD's rises.
-- [`scripts/train.jl`](scripts/train.jl) trains the network in plain Julia. It uses a Huber loss on the coefficients and the pressure, a cross-entropy loss on whether each CFD case converged, and AdamW. Whole shapes are held out for testing: 15 % of the shapes, with all their angles and Reynolds numbers.
-- On those held-out shapes the mean absolute error is 0.0116 in lift, 0.0015 in drag and 0.0019 in moment. For Masure's Extra-Trees regression, trained on the same shapes, it is 0.0285, 0.0041 and 0.0042 ([`scripts/compare.jl`](scripts/compare.jl)).
+- [`scripts/train.jl`](scripts/train.jl) trains the network in plain Julia. It uses a Huber loss on the coefficients and the pressure, a cross-entropy loss on whether each CFD case converged, and AdamW. Whole shapes, with all their angles and Reynolds numbers, are split three ways: 75 % for training, 10 % for validation and 15 % for testing. The validation shapes choose the training epoch, the seed and the sizes; the test shapes are scored once, at the end.
+- On the test shapes the default network's mean absolute error is 0.0099 in lift, 0.00135 in drag and 0.0016 in moment. For Masure's Extra-Trees regression, trained on the same shapes, it is 0.0285, 0.0041 and 0.0042 ([`scripts/compare.jl`](scripts/compare.jl)).
 
 ## Limits
 
 - Confidence drops outside the trained ranges, at any `phi` other than 0.65, and near 18°–22°, where the CFD often did not converge.
-- Past -10° and 22° the coefficients come from the separated-flow model, not from CFD, and confidence there is close to zero.
+- Past -10° and 22° the coefficients come from the separated-flow model, not from CFD, and confidence falls from one at the CFD's last angle to close to zero 5° past it.
 - The pressure is learned from the CFD alone, so it is not trained past the CFD's angles. Skin friction is not returned.
 
 ## Citing the training data

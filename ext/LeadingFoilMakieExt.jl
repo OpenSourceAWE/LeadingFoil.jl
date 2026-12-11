@@ -2,7 +2,7 @@ module LeadingFoilMakieExt
 
 using MakieControlPlots.Makie, LeadingFoil
 import MakieControlPlots
-using LeadingFoil: NETWORK, TRAINED_RANGE, Network
+using LeadingFoil: DEFAULT_MODEL_SIZE, NETWORKS, TRAINED_RANGE, Network
 
 "fill colour of the trained angles of attack"
 const TRAINED_COLOUR = (:grey, 0.2)
@@ -181,8 +181,9 @@ function stacked_shapes!(axis, profiles)
 end
 
 """
-    plot_polars(profiles, Re; alpha=-180:0.5:180, labels, references=(), network=NETWORK,
-        title="", quantities=(:cl, :cd, :cm, :confidence), shapes=false, size) -> Figure
+    plot_polars(profiles, Re; alpha=-180:0.5:180, labels, references=(), model_size=:large,
+        network, title="", quantities=(:cl, :cd, :cm, :confidence), shapes=false, size)
+        -> Figure
 
 `quantities` of [`coefficients`](@ref) against `alpha` [deg], one panel each and one curve
 per profile and Reynolds number: `profiles`, an [`LEIProfile`](@ref) or a vector of them,
@@ -191,11 +192,13 @@ the trained angles of attack, -10° to 22°, they are shaded. `shapes` draws the
 a column of their own at the left. Each of `references`, a `NamedTuple` with `label`,
 `alpha`, `cl`, `cd`, `cm` and optionally `color` and `marker`, is drawn as markers; entries
 sharing a label share one legend entry, a black marker where they name their own `color`.
-`size` is the figure's size in pixels.
+`model_size` and `network` are those of [`coefficients`](@ref). `size` is the figure's
+size in pixels.
 """
 function MakieControlPlots.plot_polars(
         profiles::Union{LEIProfile, AbstractVector{<:LEIProfile}}, Re;
-        alpha = -180:0.5:180, labels = nothing, references = (), network::Network = NETWORK,
+        alpha = -180:0.5:180, labels = nothing, references = (),
+        model_size::Symbol = DEFAULT_MODEL_SIZE, network::Network = NETWORKS[model_size],
         title = "", quantities = (:cl, :cd, :cm, :confidence), shapes = false,
         size = nothing)
     pairs = tuple.(profiles isa LEIProfile ? [profiles] : profiles, Re)
@@ -241,7 +244,8 @@ function MakieControlPlots.plot_polars(
 end
 
 function LeadingFoil.plot_pressure(profile::LEIProfile, alpha, Re; labels = nothing,
-        references = (), network::Network = NETWORK, title = "")
+        references = (), model_size::Symbol = DEFAULT_MODEL_SIZE,
+        network::Network = NETWORKS[model_size], title = "")
     alpha = collect(alpha)
     labels = something(labels, ["α=$(round(angle; sigdigits = 3))°" for angle in alpha])
     figure = Figure(size = (1300, 800))

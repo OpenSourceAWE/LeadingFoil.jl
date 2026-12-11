@@ -85,33 +85,40 @@ end
 reynolds_text(Re) = replace(@sprintf("%.0e", Re), "e+0" => "e")
 
 """
-    plot_accuracy(file, errors)
+    plot_accuracy(file, sizes, trees)
 
-Bars of the held-out mean absolute errors of the network and the trees, per coefficient,
-angle-of-attack band and Reynolds number.
+One panel per held-out mean absolute error and one for the time of a `coefficients` call,
+with a bar per network size of `sizes`, each a `(; name, errors, microseconds)` whose
+`errors` hold one result of `held_out_errors` per seed: the bar is their mean and the
+whisker their range. The trees' errors `(; cl, cd, cm)` stand beside them.
 """
-function plot_accuracy(file, errors)
-    figure = Figure(size = (1100, 560))
-    colours = Makie.wong_colors()[1:2]
-    for (row, band) in enumerate(("-10 to 16", "18 to 22"))
-        selected = filter(e -> e.Re !== nothing && e.band == band, errors)
-        ticks = (eachindex(selected), reynolds_text.(getfield.(selected, :Re)))
-        for (column, key) in enumerate((:cl, :cd, :cm))
-            axis = Axis(figure[row, column]; xticks = ticks, xlabel = "Re [-]",
-                ylabel = "error of $(uppercase(String(key))) [-]",
-                title = "α from $(band)°")
-            values = [[getfield(e.net, key) for e in selected];
-                      [getfield(e.trees, key) for e in selected]]
-            groups = [eachindex(selected); eachindex(selected)]
-            side = repeat(1:2; inner = length(selected))
-            barplot!(axis, groups, values; dodge = side, color = colours[side])
-            ylims!(axis, 0, nothing)
+function plot_accuracy(file, sizes, trees)
+    figure = Figure(size = (1100, 380))
+    names = [String(size.name) for size in sizes]
+    colours = [fill(Makie.wong_colors()[1], length(sizes)); Makie.wong_colors()[2]]
+    panels = ((:cl, "CL"), (:cd, "CD"), (:cm, "CM"), (:cp, "Cp"))
+    for (column, (key, label)) in enumerate(panels)
+        seeds = [getfield.(size.errors, key) for size in sizes]
+        values = mean.(seeds)
+        ticks = names
+        if haskey(trees, key)
+            values = [values; trees[key]]
+            ticks = [names; "Extra-Trees"]
         end
+        axis = Axis(figure[1, column]; title = "error of $label [-]",
+            xticks = (eachindex(ticks), ticks), xticklabelrotation = π / 4)
+        barplot!(axis, eachindex(values), values; color = colours[eachindex(values)])
+        rangebars!(axis, eachindex(sizes), minimum.(seeds), maximum.(seeds);
+            color = :black, whiskerwidth = 8)
+        ylims!(axis, 0, nothing)
     end
-    Legend(figure[3, :], [PolyElement(color = colour) for colour in colours],
-        ["LeadingFoil", "Extra-Trees"]; orientation = :horizontal, framevisible = false)
-    Label(figure[0, :], "mean absolute error on the held-out CFD shapes"; font = :bold,
-        fontsize = 18)
+    axis = Axis(figure[1, length(panels) + 1]; title = "one evaluation [µs]",
+        xticks = (eachindex(names), names), xticklabelrotation = π / 4)
+    barplot!(axis, eachindex(sizes), [size.microseconds for size in sizes];
+        color = Makie.wong_colors()[1])
+    ylims!(axis, 0, nothing)
+    Label(figure[0, :], "mean absolute error on the held-out CFD shapes, and speed, " *
+        "per network size; whiskers span the training seeds"; font = :bold, fontsize = 16)
     save(file, figure; px_per_unit = 1.5)
 end
 
@@ -119,7 +126,6 @@ function report(run_dir)
     network = read_network(joinpath(run_dir, "network.toml"))
     errors = held_out_errors(read_csv(joinpath(run_dir, "extra_trees_test.csv")), network)
     print_error_table(errors)
-    plot_accuracy(joinpath(run_dir, "accuracy.png"), errors)
     trees = read_csv(joinpath(run_dir, "extra_trees_query.csv"))
     cases = read_csv(joinpath(run_dir, "cases.csv"))
     polar, camber = sweeps(run_dir)

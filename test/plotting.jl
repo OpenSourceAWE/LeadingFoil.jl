@@ -78,9 +78,10 @@ axes_of(figure) = [block for block in figure.content if block isa Axis]
     end
 
     @testset "pressure draws the tube, both faces and the load at each angle" begin
-        figure = plot_pressure(PROFILE, [4.0, 12.0], 5e6)
+        model_size = first(MODEL_SIZES)
+        figure = plot_pressure(PROFILE, [4.0, 12.0], 5e6; model_size)
         tube_axis, canopy_axis, load_axis = axes_of(figure)
-        pressure = pressure_distribution(PROFILE, 12.0, 5e6)
+        pressure = pressure_distribution(PROFILE, 12.0, 5e6; model_size)
         @test last.(line_data(tube_axis)[2]) ≈ pressure.tube
         @test last.(line_data(canopy_axis)[4]) ≈ pressure.lower
         @test last.(line_data(load_axis)[2]) ≈ pressure.load

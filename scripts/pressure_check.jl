@@ -126,7 +126,7 @@ function plot_distributions(file, network, cases)
     save(file, figure; px_per_unit = 1.5)
 end
 
-function check(network_file = LeadingFoil.WEIGHTS_FILE,
+function check(network_file = LeadingFoil.weights_file(LeadingFoil.DEFAULT_MODEL_SIZE),
         figure = joinpath(@__DIR__, "..", "output", "pressure.png"))
     network = read_network(network_file)
     cases = training_cases()

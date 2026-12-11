@@ -16,7 +16,7 @@ Network size and optimiser settings of one training run.
 """
 Base.@kwdef struct TrainingSettings
     "widths of the hidden layers"
-    hidden::Vector{Int} = [64, 64, 64, 64]
+    hidden::Vector{Int} = [128, 128, 128, 128]
     epochs::Int = 1000
     batch_size::Int = 512
     "learning rate at the start, decaying along a cosine to `final_rate`"
@@ -44,8 +44,12 @@ Base.@kwdef struct TrainingSettings
     post_stall_far::Int = 4
     "loss weight of a post-stall point against a converged CFD case"
     post_stall_weight::Float64 = 0.1
+    "angle [deg] past the CFD's last angle of attack over which the convergence label falls"
+    confidence_width::Float64 = 3.0
+    "points per polar on each side inside the post-stall gap, with a convergence label only"
+    edge_points::Int = 2
     "gap [deg] between neighbouring converged CFD angles past which a point is interpolated"
-    interpolation_gap::Float64 = 2.0
+    interpolation_gap::Float64 = 1.5
     "loss weight of an interpolated point against a converged CFD case"
     interpolation_weight::Float64 = 0.3
     seed::Int = 1
@@ -104,14 +108,14 @@ profile(case::MasureCase) = LEIProfile(case.t, case.eta, case.kappa, case.delta,
     TrainingData
 
 Network inputs, coefficient targets, their loss weights (zero where a sample has no
-targets), convergence labels and pressure targets at the stations, one column or entry
-per sample; `NaN` marks a missing target.
+targets), convergence labels in [0, 1] and pressure targets at the stations, one column or
+entry per sample; `NaN` marks a missing target.
 """
 struct TrainingData
     inputs::Matrix{Float64}
     targets::Matrix{Float64}
     weights::Vector{Float64}
-    converged::BitVector
+    convergence::Vector{Float64}
     pressures::Matrix{Float64}
 end
 
@@ -130,15 +134,19 @@ function TrainingData(cases::AbstractVector{MasureCase}; pressure = false)
             pressures[:, i] = pressure_targets(cases[i])
         end
     end
-    return TrainingData(inputs, targets, Float64.(converged.(cases)), converged.(cases),
-        pressures)
+    labels = Float64.(converged.(cases))
+    return TrainingData(inputs, targets, labels, labels, pressures)
 end
 
 pressure_rows(pressure::Bool) = pressure ? LeadingFoil.PRESSURE_OUTPUTS : 0
 
 Base.vcat(a::TrainingData, b::TrainingData) = TrainingData([a.inputs b.inputs],
-    [a.targets b.targets], [a.weights; b.weights], [a.converged; b.converged],
+    [a.targets b.targets], [a.weights; b.weights], [a.convergence; b.convergence],
     [a.pressures b.pressures])
+
+Base.getindex(data::TrainingData, columns) = TrainingData(data.inputs[:, columns],
+    data.targets[:, columns], data.weights[columns], data.convergence[columns],
+    data.pressures[:, columns])
 
 """
     joined_post_stall(alpha, polar, decay) -> [cl, ln cd, cm]
@@ -176,28 +184,52 @@ function post_stall_angles(rng::AbstractRNG, edges, settings::TrainingSettings)
 end
 
 """
+    edge_label(alpha, polar, edges, width)
+
+Convergence label at `alpha` [deg] past the CFD's angles `edges`: the convergence of the
+`polar`'s case at the nearer edge times exp(-(distance / `width`)²).
+"""
+function edge_label(alpha, polar, edges, width)
+    past_high, past_low = mod(alpha - edges.high, 360), mod(edges.low - alpha, 360)
+    distance, edge = past_high < past_low ? (past_high, edges.high) : (past_low, edges.low)
+    index = findfirst(c -> c.alpha == edge, polar)
+    isnothing(index) && return 0.0
+    return converged(polar[index]) * exp(-(distance / width)^2)
+end
+
+"""
     post_stall_data(cases, settings, rng) -> TrainingData
 
-Training points past the CFD of every polar in `cases` with a converged case, on Truong's
-model joined to that polar, labelled not converged and without pressure targets.
+Training points past the CFD of every polar in `cases` with a converged case, each with
+its [`edge_label`](@ref) and without pressure targets: post-stall points on Truong's model
+joined to that polar, and `edge_points` per side inside the post-stall gap with the label
+alone.
 """
 function post_stall_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings,
         rng::AbstractRNG)
     edges = NamedTuple{(:low, :high)}(extrema(c -> c.alpha, cases))
+    gap = settings.post_stall_gap
     inputs, targets = Vector{Float64}[], Vector{Float64}[]
+    weights, labels = Float64[], Float64[]
     groups = polars(cases)
     for key in sort(collect(keys(groups)))
         polar = groups[key]
         any(converged, polar) || continue
-        for alpha in post_stall_angles(rng, edges, settings)
+        post_stall = post_stall_angles(rng, edges, settings)
+        edge = [edges.high .+ gap .* rand(rng, settings.edge_points);
+                edges.low .- gap .* rand(rng, settings.edge_points)]
+        for alpha in [post_stall; edge]
             push!(inputs, network_input(profile(first(polar)), alpha, first(polar).Re))
-            push!(targets, joined_post_stall(alpha, polar, settings.post_stall_decay))
+            push!(labels, edge_label(alpha, polar, edges, settings.confidence_width))
         end
+        append!(targets, [joined_post_stall(alpha, polar, settings.post_stall_decay)
+                          for alpha in post_stall])
+        append!(targets, fill(fill(NaN, 3), length(edge)))
+        append!(weights, fill(settings.post_stall_weight, length(post_stall)))
+        append!(weights, zeros(length(edge)))
     end
-    n = length(inputs)
-    return TrainingData(reduce(hcat, inputs), reduce(hcat, targets),
-        fill(settings.post_stall_weight, n), falses(n),
-        fill(NaN, pressure_rows(settings.pressure), n))
+    return TrainingData(reduce(hcat, inputs), reduce(hcat, targets), weights, labels,
+        fill(NaN, pressure_rows(settings.pressure), length(inputs)))
 end
 
 """
@@ -262,15 +294,15 @@ function interpolated_data(cases::AbstractVector{MasureCase}, settings::Training
     end
     n = length(inputs)
     return TrainingData(reduce(hcat, inputs), reduce(hcat, targets),
-        fill(settings.interpolation_weight, n), trues(n),
+        fill(settings.interpolation_weight, n), ones(n),
         fill(NaN, pressure_rows(settings.pressure), n))
 end
 
 """
     training_data(cases, settings) -> TrainingData
 
-The training data of `cases` with their post-stall points, and with interpolated points
-where `interpolation_weight` is positive.
+The training data of `cases`, in their order, followed by their post-stall points and,
+where `interpolation_weight` is positive, their interpolated points.
 """
 function training_data(cases::AbstractVector{MasureCase}, settings::TrainingSettings)
     rng = StableRNG(settings.seed)
@@ -303,7 +335,7 @@ function LeadingFoil.Network(hidden::AbstractVector{<:Integer}, data::TrainingDa
     pairs = zip(layer_sizes[1:(end - 1)], layer_sizes[2:end])
     weights = [sqrt(6 / (n_in + n_out)) .* (2 .* rand(rng, n_out, n_in) .- 1)
                for (n_in, n_out) in pairs]
-    target_mean, target_scale = finite_mean_std(data.targets[:, data.converged])
+    target_mean, target_scale = finite_mean_std(data.targets[:, data.convergence .== 1])
     pressure_mean, pressure_scale = finite_mean_std(data.pressures)
     return Network(weights, [zeros(n_out) for (_, n_out) in pairs],
         vec(mean(data.inputs; dims = 2)), vec(std(data.inputs; dims = 2)),
@@ -330,7 +362,7 @@ end
 """
 function NormalisedData(data::TrainingData, network::Network, settings::TrainingSettings)
     n_pressure, n_samples = size(data.pressures)
-    targets = ([data.targets; data.converged'; data.pressures] .- network.output_mean) ./
+    targets = ([data.targets; data.convergence'; data.pressures] .- network.output_mean) ./
               network.output_scale
     huber_weights = [settings.output_weights * data.weights'; zeros(1, n_samples);
                      fill(settings.pressure_weight / n_pressure, n_pressure, n_samples)]
@@ -345,17 +377,30 @@ huber(x, delta) = abs(x) <= delta ? x^2 / 2 : delta * (abs(x) - delta / 2)
 cross_entropy(logit, label) = max(logit, 0) - logit * label + log1p(exp(-abs(logit)))
 
 """
-    batch_loss(network, batch, settings)
+    loss_terms(network, batch, settings) -> (coefficients, convergence)
 
-Mean over the samples of `batch` of the weighted Huber losses of the outputs of `network`,
-plus the weighted cross-entropy of its convergence logit.
+Means over the samples of `batch` of the weighted Huber losses of the coefficient and
+pressure outputs of `network`, and of the cross-entropy of its convergence logit.
 """
-function batch_loss(network::Network, batch::NormalisedData, settings::TrainingSettings)
+function loss_terms(network::Network, batch::NormalisedData,
+        settings::TrainingSettings)
     output = normalised_output(network, batch.inputs)
     errors = output .- batch.targets
     huber_loss = sum(batch.huber_weights .* huber.(errors, settings.huber_delta))
     convergence_loss = sum(cross_entropy.(output[4, :], batch.targets[4, :]))
-    return (huber_loss + settings.confidence_weight * convergence_loss) / size(output, 2)
+    n_samples = size(output, 2)
+    return (coefficients = huber_loss / n_samples, convergence = convergence_loss / n_samples)
+end
+
+"""
+    batch_loss(network, batch, settings)
+
+The training loss of `network` on `batch`: its [`loss_terms`](@ref), the convergence term
+weighted by `confidence_weight`.
+"""
+function batch_loss(network::Network, batch::NormalisedData, settings::TrainingSettings)
+    terms = loss_terms(network, batch, settings)
+    return terms.coefficients + settings.confidence_weight * terms.convergence
 end
 
 """
@@ -367,13 +412,13 @@ Base.getindex(data::NormalisedData, columns) = NormalisedData(data.inputs[:, col
     data.targets[:, columns], data.huber_weights[:, columns])
 
 """
-    train(data, settings; every_100_epochs = (epoch, network) -> nothing) -> Network
+    train(data, settings; checkpoint=(epoch, network) -> nothing, every=20) -> Network
 
 Trains a network on `data` with AdamW and a cosine learning-rate decay, its gradients
-by Zygote, calling `every_100_epochs` with the network so far.
+by Zygote, calling `checkpoint` with the network so far every `every` epochs.
 """
 function train(training_data::TrainingData, settings::TrainingSettings;
-        every_100_epochs = (epoch, network) -> nothing)
+        checkpoint = (epoch, network) -> nothing, every = 20)
     rng = StableRNG(settings.seed)
     network = Network(settings.hidden, training_data, rng)
     data = NormalisedData(training_data, network, settings)
@@ -393,40 +438,94 @@ function train(training_data::TrainingData, settings::TrainingSettings;
             Optimisers.adjust!(optimiser, rate)
             optimiser, network = Optimisers.update!(optimiser, network, slopes)
         end
-        epoch % 100 == 0 && every_100_epochs(epoch, network)
+        epoch % every == 0 && checkpoint(epoch, network)
     end
     return network
 end
 
 """
-    held_out_errors(network, cases) -> NamedTuple
+    batched_output(network, inputs; batch_size=8192)
 
-Mean absolute errors of `cl`, `cd` and `cm` over the converged `cases`, and the share of
-all cases whose convergence the network classifies correctly.
+[`network_output`](@ref) for the columns of `inputs`, evaluated `batch_size` at a time.
 """
-function held_out_errors(network::Network, cases::AbstractVector{MasureCase})
-    data = TrainingData(cases)
-    output = network_output(network, data.inputs)
-    ok = data.converged
-    cl = output[1, ok]
-    cd = exp.(output[2, ok])
-    cm = output[3, ok]
-    truth = cases[ok]
-    return (cl = mean(abs, cl .- getfield.(truth, :cl)),
-        cd = mean(abs, cd .- getfield.(truth, :cd)),
-        log_cd = mean(abs, log.(cd) .- log.(getfield.(truth, :cd))),
-        cm = mean(abs, cm .- getfield.(truth, :cm)),
-        convergence = mean((output[4, :] .> 0) .== ok), n = length(truth))
+batched_output(network::Network, inputs::AbstractMatrix; batch_size = 8192) =
+    reduce(hcat, [network_output(network, inputs[:, columns])
+                  for columns in Iterators.partition(axes(inputs, 2), batch_size)])
+
+"""
+    held_out_errors(network, data::TrainingData) -> NamedTuple
+
+Mean absolute errors of `cl`, `cd`, `ln cd` and `cm` over the converged cases of `data`, of
+the pressure coefficients over its stations (`NaN` without them), and the share of all
+cases whose convergence the network classifies correctly.
+"""
+function held_out_errors(network::Network, data::TrainingData)
+    output = batched_output(network, data.inputs)
+    ok = data.convergence .== 1
+    coefficient_error(row) = abs.(output[row, ok] .- data.targets[row, ok])
+    pressure = isempty(data.pressures) ? [NaN] :
+               filter(isfinite, abs.(output[5:end, :] .- data.pressures))
+    return (cl = mean(coefficient_error(1)),
+        cd = mean(abs, exp.(output[2, ok]) .- exp.(data.targets[2, ok])),
+        log_cd = mean(coefficient_error(2)), cm = mean(coefficient_error(3)),
+        cp = mean(pressure),
+        convergence = mean((output[4, :] .> 0) .== ok), n = count(ok))
+end
+
+held_out_errors(network::Network, cases::AbstractVector{MasureCase}) =
+    held_out_errors(network, TrainingData(cases))
+
+"""
+    snapshot(network) -> Network
+
+A copy of `network` that its further training leaves as it is.
+"""
+snapshot(network::Network) = Network(copy.(network.weights), copy.(network.biases),
+    network.input_mean, network.input_scale, network.output_mean, network.output_scale)
+
+"""
+    train_with_validation(training, validation, settings; every=20)
+        -> (network, history)
+
+Trains on the cases `training` and returns the network of the checkpoint, one every
+`every` epochs, with the lowest coefficient and pressure loss on the cases `validation`,
+and a table of both [`loss_terms`](@ref) there and the [`held_out_errors`](@ref) on the
+CFD of both sets at each checkpoint.
+"""
+function train_with_validation(training::AbstractVector{MasureCase},
+        validation::AbstractVector{MasureCase}, settings::TrainingSettings; every = 20)
+    data = training_data(training, settings)
+    checkpoints = Pair{Int, Network{Float64}}[]
+    train(data, settings; every,
+        checkpoint = (epoch, network) -> push!(checkpoints, epoch => snapshot(network)))
+    training_cfd = data[eachindex(training)]
+    validation_cfd = TrainingData(validation; settings.pressure)
+    history = [(; epoch, validation_loss = loss_terms(network,
+                    NormalisedData(validation_cfd, network, settings), settings),
+                   train = held_out_errors(network, training_cfd),
+                   validation = held_out_errors(network, validation_cfd))
+               for (epoch, network) in checkpoints]
+    best = argmin([row.validation_loss.coefficients for row in history])
+    return last(checkpoints[best]), history
 end
 
 """
-    pressure_error(network, data) -> Float64
+    write_history(file, history)
 
-Mean absolute error of the pressure coefficients over the stations of `data`.
+Writes the table of [`train_with_validation`](@ref) to CSV, one row per checkpoint.
 """
-function pressure_error(network::Network, data::TrainingData)
-    output = network_output(network, data.inputs)[5:end, :]
-    return mean(filter(isfinite, abs.(output .- data.pressures)))
+function write_history(file, history)
+    keys = (:cl, :cd, :cm, :cp, :convergence)
+    open(file, "w") do io
+        println(io, join(["epoch"; "validation_coefficient_loss";
+                "validation_convergence_loss";
+                ["$(set)_$key" for set in (:train, :validation) for key in keys]], ','))
+        for row in history
+            println(io, join((row.epoch, row.validation_loss...,
+                    (getfield(getfield(row, set), key)
+                     for set in (:train, :validation) for key in keys)...), ','))
+        end
+    end
 end
 
 """
@@ -581,22 +680,19 @@ function main(output_dir = joinpath(@__DIR__, "..", "output");
     split = split_shapes(cases)
     write_cases(joinpath(output_dir, "cases.csv"), cases, split)
     in_set(set) = filter(c -> split[shape_key(c)] == set, cases)
-    validation = in_set(:validation)
-    report(epoch, network) = print_errors("epoch $epoch validation",
-        held_out_errors(network, validation))
-    training = in_set(:train)
-    seconds = @elapsed network = train(training_data(training, settings), settings;
-        every_100_epochs = report)
+    seconds = @elapsed network, history = train_with_validation(in_set(:train),
+        in_set(:validation), settings)
     write_network(joinpath(output_dir, "network.toml"), network)
+    write_history(joinpath(output_dir, "history.csv"), history)
     @printf("trained %s in %.0f s\n", settings.hidden, seconds)
-    for set in (:train, :validation, :test)
+    for set in (:train, :validation)
         for Re in (1e6, 5e6, 2e7)
             cases_at_Re = filter(c -> c.Re == Re, in_set(set))
             print_errors("$set Re=$Re", held_out_errors(network, cases_at_Re))
         end
-        print_errors("$set", held_out_errors(network, in_set(set)))
-        settings.pressure && @printf("%-28s cp %.4f\n", set,
-            pressure_error(network, TrainingData(in_set(set); pressure = true)))
+        errors = held_out_errors(network, TrainingData(in_set(set); settings.pressure))
+        print_errors("$set", errors)
+        @printf("%-28s cp %.4f\n", set, errors.cp)
         print_wiggle("$set", lift_wiggle(network, in_set(set)))
         print_deviation("$set", post_stall_deviation(network, in_set(set), settings))
         print_stall("$set", stall_difference(network, in_set(set)))

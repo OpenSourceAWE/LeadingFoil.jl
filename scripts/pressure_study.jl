@@ -46,7 +46,7 @@ function study(output_dir = joinpath(@__DIR__, "..", "output", "pressure_study")
         time = @elapsed network = train(data[arm.pressure], settings)
         write_network(joinpath(output_dir, "$(arm.weight)_$(arm.epochs)_seed$seed.toml"),
             network)
-        pressure = arm.pressure ? pressure_error(network, test_pressure) : NaN
+        pressure = arm.pressure ? held_out_errors(network, test_pressure).cp : NaN
         results[i] = (arm = arm.name, seed, time, test = held_out_errors(network, test),
             pressure)
         say(@sprintf("%-34s seed %d  %5.0f s  test cl %.4f cd %.5f cm %.4f  cp %.4f",
