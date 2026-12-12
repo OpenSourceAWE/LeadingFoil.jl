@@ -9,7 +9,7 @@ using LeadingFoil: read_network
 using CairoMakie, Printf, Statistics
 using MakieControlPlots: plot_polars
 
-const PLOT_RE = 5e6
+PLOT_RE = 5e6
 
 read_csv(file) = (lines = readlines(file); header = split(lines[1], ',');
     [Dict(zip(header, split(line, ','))) for line in lines[2:end]])
@@ -47,12 +47,12 @@ function queries(run_dir)
 end
 
 """
-    held_out_errors(rows, network) -> Vector{NamedTuple}
+    errors_beside_trees(rows, network) -> Vector{NamedTuple}
 
 Mean absolute errors of the network and the trees on the held-out converged cases `rows`,
 by Reynolds number and angle-of-attack band; `Re` is `nothing` for all of them.
 """
-function held_out_errors(rows, network)
+function errors_beside_trees(rows, network)
     bands = (("-10 to 16", a -> a <= 16), ("18 to 22", a -> a >= 18), ("all", a -> true))
     errors = NamedTuple[]
     for Re in (1e6, 5e6, 2e7, nothing), (band, in_band) in bands
@@ -124,7 +124,8 @@ end
 
 function report(run_dir)
     network = read_network(joinpath(run_dir, "network.toml"))
-    errors = held_out_errors(read_csv(joinpath(run_dir, "extra_trees_test.csv")), network)
+    errors = errors_beside_trees(read_csv(joinpath(run_dir, "extra_trees_test.csv")),
+        network)
     print_error_table(errors)
     trees = read_csv(joinpath(run_dir, "extra_trees_query.csv"))
     cases = read_csv(joinpath(run_dir, "cases.csv"))
@@ -135,8 +136,13 @@ function report(run_dir)
         cases, network)
 end
 
-same_shape(row, shape) = all(number(row, String(f)) == getfield(shape, f)
-                             for f in (:t, :eta, :kappa, :delta, :lambda))
+"""
+    same_shape(row, shape; parameters)
+
+Whether the case in `row` has the `parameters` of `shape`, by default all the CFD varies.
+"""
+same_shape(row, shape; parameters = (:t, :eta, :kappa, :delta, :lambda)) =
+    all(number(row, String(name)) == getfield(shape, name) for name in parameters)
 
 """
     legend_below!(figure)
@@ -175,8 +181,8 @@ function plot_camber(file, camber, trees, cases, network)
     net = [coefficients(s, a, PLOT_RE; network) for (s, a) in camber]
     cfd = filter(row -> number(row, "Re") == PLOT_RE && number(row, "alpha") == alpha &&
                         row["converged"] == "1" &&
-                        all(number(row, String(f)) == getfield(shape, f)
-                            for f in (:t, :eta, :delta, :lambda)), cases)
+                        same_shape(row, shape; parameters = (:t, :eta, :delta, :lambda)),
+        cases)
     figure = Figure(size = (1100, 370))
     for (i, key) in enumerate(("cl", "cd", "cm"))
         axis = Axis(figure[1, i]; xlabel = "kappa [-]", ylabel = key)

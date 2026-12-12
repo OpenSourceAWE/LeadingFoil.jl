@@ -59,22 +59,22 @@ function profile_coordinates(profile::LEIProfile; n = 80)
     (; t, eta, kappa, delta, lambda, phi) = profile
     radius = t / 2
     trailing_edge = [1.0, 0.0]
+    angle = kappa < radius ? 90 + asind(radius / (1 - radius)) :
+            kappa == radius ? 90 : seam_angle(t, eta, kappa)
+    seam = [radius * (1 - cosd(angle)), radius * sind(angle)]
     if kappa < radius
-        angle = 90 + asind(radius / (1 - radius))
-        seam = [radius * (1 - cosd(angle)), radius * sind(angle)]
-        on_chord(fraction, x_end) = (x = seam[1] + fraction * (x_end - seam[1]);
-            [x, seam[2] * (1 - x) / (1 - seam[1])])
-        camber_peak = on_chord(1, 4radius)
-        front = (on_chord(0.33, 4radius), on_chord(0.66, 4radius))
-        rear_control = on_chord(1, 4radius + lambda * (1 - 4radius))
+        camber_peak = seam + (4radius - seam[1]) / (1 - seam[1]) * (trailing_edge - seam)
+        rear_control = camber_peak + lambda * (trailing_edge - camber_peak)
     else
-        angle = seam_angle(t, eta, kappa)
-        seam = [radius * (1 - cosd(angle)), radius * sind(angle)]
+        camber_peak = [eta, kappa]
+        rear_control = [eta + lambda * (1 - eta), kappa]
+    end
+    if kappa <= radius
+        front = (seam + 0.33 * (camber_peak - seam), seam + 0.66 * (camber_peak - seam))
+    else
         tangent_end = [seam[1] + (kappa - seam[2]) * tand(angle), kappa]
         front = ((1 - phi) * seam + phi * tangent_end,
             [tangent_end[1] + (1 - phi) * (eta - tangent_end[1]), kappa])
-        camber_peak = [eta, kappa]
-        rear_control = [eta + lambda * (1 - eta), kappa]
     end
     reach = 0.2 * hypot((trailing_edge - rear_control)...)
     reflex = delta + atand(rear_control[2], 1 - rear_control[1])

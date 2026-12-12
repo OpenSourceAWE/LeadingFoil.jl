@@ -68,6 +68,16 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
             end
         end
 
+        @testset "a full turn of the angle of attack changes nothing" begin
+            for alpha in (-12.0, 4.0, 24.0), turn in (-360, 360)
+                turned = coefficients(PROFILE, alpha + turn, 5e6; model_size)
+                result = coefficients(PROFILE, alpha, 5e6; model_size)
+                @test collect(turned) ≈ collect(result)
+                @test pressure_distribution(PROFILE, alpha + turn, 5e6;
+                    model_size).confidence ≈ turned.confidence
+            end
+        end
+
         @testset "far past stall the network follows the post-stall model" begin
             for alpha in (-150.0, -60.0, 50.0, 85.0, 120.0, 175.0), Re in (1e6, 2e7)
                 result = coefficients(PROFILE, alpha, Re; model_size)
@@ -105,8 +115,8 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
             file = tempname()
             write_network(file, network)
             stored = read_network(file)
-            @test stored.weights == network.weights
-            @test stored.biases == network.biases
+            @test all(getfield(stored, field) == getfield(network, field)
+                      for field in fieldnames(typeof(network)))
         end
 
         @testset "a batch of inputs gives the columns of single evaluations" begin
@@ -116,7 +126,6 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
                                 for column in eachcol(inputs)])
         end
     end
-
 
     @testset "activations keep finite slopes however large the pre-activation" begin
         for x in (-800.0, -40.0, 0.0, 40.0, 800.0), f in (sigmoid, swish)
@@ -136,7 +145,7 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
         @test argmax(drag) == length(drag)
     end
 
-    @testset "profile shape: canopy from the tube to the trailing edge over (eta, kappa)" begin
+    @testset "profile shape: canopy from tube to trailing edge over (eta, kappa)" begin
         (; tube, canopy) = profile_coordinates(PROFILE)
         radius = PROFILE.t / 2
         @test all(hypot.(tube[:, 1] .- radius, tube[:, 2]) .≈ radius)
@@ -156,7 +165,14 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
 
     @testset "profile shape: a camber below the tube's top runs the canopy straight" begin
         canopy = profile_coordinates(LEIProfile(0.12, 0.2, 0.04, 0.0, 0.2, 0.65)).canopy
-        @test issorted(canopy[:, 2]; rev = true)
+        seam_x, seam_y = canopy[1, :]
+        @test canopy[:, 2] ≈ seam_y .* (1 .- canopy[:, 1]) ./ (1 - seam_x)
+    end
+
+    @testset "profile shape: a camber at the tube's top runs the canopy level to eta" begin
+        canopy = profile_coordinates(LEIProfile(0.12, 0.2, 0.06, -2.0, 0.2, 0.65)).canopy
+        @test canopy[1, :] ≈ [0.06, 0.06]
+        @test all(canopy[canopy[:, 1] .<= 0.2, 2] .≈ 0.06)
     end
 
     @testset "first calls with Float64 arguments compile nothing in a fresh session" begin

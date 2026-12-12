@@ -389,7 +389,8 @@ function loss_terms(network::Network, batch::NormalisedData,
     huber_loss = sum(batch.huber_weights .* huber.(errors, settings.huber_delta))
     convergence_loss = sum(cross_entropy.(output[4, :], batch.targets[4, :]))
     n_samples = size(output, 2)
-    return (coefficients = huber_loss / n_samples, convergence = convergence_loss / n_samples)
+    return (coefficients = huber_loss / n_samples,
+        convergence = convergence_loss / n_samples)
 end
 
 """
@@ -628,12 +629,11 @@ function stall_difference(network::Network, cases::AbstractVector{MasureCase}; s
 end
 
 """
-    training_cases(root) -> Vector{MasureCase}
+    training_cases() -> Vector{MasureCase}
 
 Every case except the flat profiles the generator substitutes when `kappa < t/2`.
 """
-training_cases(root = "/home/agent/data/masure_cfd") =
-    filter(c -> c.phi > 0, read_masure(root))
+training_cases() = filter(c -> c.phi > 0, read_masure())
 
 """
     write_cases(file, cases, split)

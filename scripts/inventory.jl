@@ -1,9 +1,24 @@
 # Prints a markdown inventory of Masure's CFD cases: counts, parameter values, convergence.
 include("masure_data.jl")
 
-using Printf
+using Printf, Statistics
 
 values_of(cases, field) = sort(unique(getfield.(cases, field)))
+"The minimum, the 10, 50 and 90 % quantiles and the maximum of `values`, as text."
+spread(values) =
+    short(quantile(values, (0, 0.1, 0.5, 0.9, 1))) * " (min, 10, 50, 90 %, max)"
+
+"""
+    tally(values) -> Dict
+
+How often each of `values` occurs.
+"""
+function tally(values)
+    counts = Dict{eltype(values), Int}()
+    foreach(value -> counts[value] = get(counts, value, 0) + 1, values)
+    return counts
+end
+
 short(values) = join((@sprintf("%g", v) for v in values), ", ")
 
 function print_inventory(cases)
@@ -11,11 +26,7 @@ function print_inventory(cases)
     println("|---|---|---|---|---|")
     for Re in values_of(cases, :Re), t in values_of(cases, :t)
         group = filter(case -> case.Re == Re && case.t == t, cases)
-        shapes = Dict{NTuple{5, Float64}, Int}()
-        for case in group
-            key = (case.eta, case.kappa, case.delta, case.lambda, case.phi)
-            shapes[key] = get(shapes, key, 0) + 1
-        end
+        shapes = tally([(c.eta, c.kappa, c.delta, c.lambda, c.phi) for c in group])
         counts = values(shapes)
         @printf("| %.0e | %g | %d | %d | %d-%d |\n", Re, t, length(group), length(shapes),
             minimum(counts), maximum(counts))
@@ -45,28 +56,13 @@ function print_convergence(cases)
     end
     println()
     iterations = getfield.(cases, :iterations)
-    println("- iterations: ", short(quantile_points(iterations)),
-        " (min, 10, 50, 90 %, max)")
-    println("- most common iteration count: ", mode_of(iterations))
-    yplus = getfield.(cases, :yplus_max)
-    println("- y+ max: ", short(quantile_points(yplus)), " (min, 10, 50, 90 %, max)")
+    println("- iterations: ", spread(iterations))
+    println("- most common iteration count: ", argmax(tally(iterations)))
+    println("- y+ max: ", spread(getfield.(cases, :yplus_max)))
     for field in (:cl, :cd, :cm)
-        println("- `", field, "`: ", short(quantile_points(getfield.(cases, field))),
-            " (min, 10, 50, 90 %, max)")
+        println("- `", field, "`: ", spread(getfield.(cases, field)))
     end
-    println("- negative cd: ", count(c -> c.cd <= 0, cases))
-end
-
-function quantile_points(values)
-    sorted = sort(values)
-    pick(q) = sorted[clamp(round(Int, q * length(sorted)), 1, length(sorted))]
-    return [pick(q) for q in (0, 0.1, 0.5, 0.9, 1)]
-end
-
-function mode_of(values)
-    counts = Dict{eltype(values), Int}()
-    foreach(v -> counts[v] = get(counts, v, 0) + 1, values)
-    return argmax(counts)
+    println("- zero or negative cd: ", count(c -> c.cd <= 0, cases))
 end
 
 print_inventory(read_masure())
