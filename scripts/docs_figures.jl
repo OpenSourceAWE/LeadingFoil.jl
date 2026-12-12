@@ -19,7 +19,8 @@ function write_run(run_dir)
     mkpath(run_dir)
     cases = training_cases()
     write_cases(joinpath(run_dir, "cases.csv"), cases, split_shapes(cases))
-    cp(LeadingFoil.WEIGHTS_FILE, joinpath(run_dir, "network.toml"); force = true)
+    cp(LeadingFoil.weights_file(LeadingFoil.DEFAULT_MODEL_SIZE),
+        joinpath(run_dir, "network.toml"); force = true)
     queries(run_dir)
 end
 
@@ -112,6 +113,41 @@ function plot_lead(file, cases; Re = 5e6)
 end
 
 """
+    evaluation_microseconds(network; rounds=200, calls=1000)
+
+The time of one `coefficients` call with `network` [µs]: the fastest mean over `rounds`
+rounds of `calls` calls.
+"""
+function evaluation_microseconds(network; rounds = 200, calls = 1000)
+    shape = LEIProfile(t = 0.07, eta = 0.2, kappa = 0.1, delta = -2.0, lambda = 0.3)
+    coefficients(shape, 5.0, 1e6; network)
+    fastest = minimum(1:rounds) do _
+        @elapsed(foreach(_ -> coefficients(shape, 5.0, 1e6; network), 1:calls)) / calls
+    end
+    return 1e6 * fastest
+end
+
+"""
+    size_errors(run_dir, cases) -> Vector{NamedTuple}
+
+For each of `MODEL_SIZES`, the errors of `held_out_errors` on the test shapes of `cases`
+of every seed trained in `run_dir/sizes/<size>/s<seed>/network.toml`, and the time of one
+evaluation of the shipped weights.
+"""
+function size_errors(run_dir, cases)
+    split = split_shapes(cases)
+    test = TrainingData(filter(case -> split[shape_key(case)] == :test, cases);
+        pressure = true)
+    return map(LeadingFoil.MODEL_SIZES) do name
+        seeds = readdir(joinpath(run_dir, "sizes", String(name)); join = true)
+        errors = [held_out_errors(read_network(joinpath(seed, "network.toml")), test)
+                  for seed in seeds]
+        (; name, errors,
+            microseconds = evaluation_microseconds(LeadingFoil.NETWORKS[name]))
+    end
+end
+
+"""
     render(run_dir=RUN_DIR, assets=ASSETS)
 
 Every figure of the documentation that needs the CFD data, the README's among them, as PNG
@@ -122,8 +158,10 @@ function render(run_dir = RUN_DIR, assets = ASSETS)
     cases = training_cases()
     plot_lead(joinpath(assets, "preview.png"), cases)
     network = read_network(joinpath(run_dir, "network.toml"))
-    errors = held_out_errors(read_csv(joinpath(run_dir, "extra_trees_test.csv")), network)
-    plot_accuracy(joinpath(assets, "accuracy.png"), errors)
+    overall = only(filter(e -> e.Re === nothing && e.band == "all", held_out_errors(
+        read_csv(joinpath(run_dir, "extra_trees_test.csv")), network)))
+    plot_accuracy(joinpath(assets, "accuracy.png"), size_errors(run_dir, cases),
+        overall.trees)
     trees = read_csv(joinpath(run_dir, "extra_trees_query.csv"))
     polar, _ = sweeps(run_dir)
     plot_polar(joinpath(assets, "held_out_polar.png"), polar, trees[1:length(polar)],

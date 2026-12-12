@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `model_size` keyword on `coefficients`, `pressure_distribution` and `plot_pressure`, choosing among three trained networks in `MODEL_SIZES`: `:small` (4 × 32, about half the time of v0.1.0's network, lift error 0.0176), `:medium` (6 × 64, 1.5 times the time, 0.0105) and `:large` (4 × 128, the default).
+
+### Changed
+
+- New default weights, four hidden layers of 128 instead of 64, so every output changes. On the held-out shapes the mean absolute error falls from 0.0116 to 0.0099 in lift, 0.0015 to 0.00135 in drag and 0.0019 to 0.0016 in moment, and one evaluation takes 2.3 times as long. `confidence` now falls gradually from the CFD's last angle of attack, about 0.55 at 2° past it, instead of staying at one for 2° and then dropping in a step. Lift no longer dips between CFD angles across which the CFD's rises, from each of the four training seeds tried for every size. `data/network.toml` is now `data/network_large.toml`.
+
 ## LeadingFoil v0.1.0 2026-12-07
 
 The first release.

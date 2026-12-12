@@ -23,17 +23,18 @@ convergence logit: one per tube angle and two per canopy position.
 const PRESSURE_OUTPUTS = length(TUBE_ANGLES) + 2 * length(CANOPY_X)
 
 """
-    pressure_distribution(profile, alpha, Re; network=NETWORK)
+    pressure_distribution(profile, alpha, Re; model_size=:large, network)
         -> (; tube, upper, lower, load, confidence)
 
 Pressure coefficients of `profile` at angle of attack `alpha` [deg] and Reynolds number
 `Re`: on the tube at [`TUBE_ANGLES`](@ref), on the upper and lower canopy faces at
 [`CANOPY_X`](@ref), and the `load` across the canopy, lower minus upper face, positive
 pushing it up. A station beyond where the surface ends for this shape holds the value at
-that end. `confidence` is that of [`coefficients`](@ref); past the CFD's angles of attack
-the pressure was not trained.
+that end. `confidence`, `model_size` and `network` are those of [`coefficients`](@ref);
+past the CFD's angles of attack the pressure was not trained.
 """
-function pressure_distribution(profile::LEIProfile, alpha, Re; network::Network = NETWORK)
+function pressure_distribution(profile::LEIProfile, alpha, Re;
+        model_size::Symbol = DEFAULT_MODEL_SIZE, network::Network = NETWORKS[model_size])
     output = network_output(network, network_input(profile, alpha, Re))
     n_tube, n_canopy = length(TUBE_ANGLES), length(CANOPY_X)
     tube = output[4 .+ (1:n_tube)]
