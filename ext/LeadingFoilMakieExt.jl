@@ -231,6 +231,7 @@ function MakieControlPlots.plot_polars(
         label = haskey(reference, :color) ? reference.label => (; color = :black) :
             reference.label
         for (axis, key) in zip(axes, quantities)
+            # a panel the reference has no data for draws NaN, so its legend still names it
             values = get(reference, key, fill(NaN, length(reference.alpha)))
             scatter!(axis, reference.alpha, values; color = colour,
                 marker = reference_marker(reference, k),

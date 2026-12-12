@@ -145,6 +145,10 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
         @test argmax(drag) == length(drag)
     end
 
+    @testset "a profile of anything but real numbers is refused" begin
+        @test_throws MethodError LEIProfile(ntuple(_ -> "0.1", 6)...)
+    end
+
     @testset "profile shape: canopy from tube to trailing edge over (eta, kappa)" begin
         (; tube, canopy) = profile_coordinates(PROFILE)
         radius = PROFILE.t / 2

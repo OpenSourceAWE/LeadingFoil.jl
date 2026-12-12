@@ -16,7 +16,7 @@ Each parameter varied over its trained range, the others held:
 plot_shape_parameters()
 ```
 
-The tube diameter sets the size of the leading edge, and the camber position and height move the canopy's highest point. A negative reflex angle bends the trailing edge down. The camber tension fills out the canopy behind its highest point, and the leading-edge tension the curve from the tube up to it. Where the camber height is below the tube's top, the canopy runs straight from the tube to the trailing edge.
+The tube diameter sets the size of the leading edge, and the camber position and height move the canopy's highest point. A negative reflex angle bends the trailing edge down. The camber tension fills out the canopy behind its highest point, and the leading-edge tension the curve from the tube up to it. Where the camber height is exactly at the tube's top, the canopy leaves the tube there and runs level to the highest point. Where it is below, the canopy runs straight from the tube to the trailing edge.
 
 Profiles compare on one axis with [`plot_profiles`](@ref):
 

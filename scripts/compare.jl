@@ -82,7 +82,7 @@ function print_error_table(errors)
     end
 end
 
-reynolds_text(Re) = replace(@sprintf("%.0e", Re), "e+0" => "e")
+reynolds_text = Base.get_extension(LeadingFoil, :LeadingFoilMakieExt).reynolds_text
 
 """
     plot_accuracy(file, sizes, trees)
@@ -170,7 +170,7 @@ function plot_polar(file, polar, trees, cases, network)
         reference("Extra-Trees", trees; suffix = "_trees")]
     figure = plot_polars(shape, PLOT_RE; alpha = -20:0.25:40, network, references,
         labels = ["LeadingFoil"], title = @sprintf(
-            "held-out shape t=%g η=%g κ=%g δ=%g λ=%g, Re=%s", shape.t, shape.eta,
+            "held-out shape t=%g η=%g κ=%g δ=%g λ=%g, %s", shape.t, shape.eta,
             shape.kappa, shape.delta, shape.lambda, reynolds_text(PLOT_RE)))
     save(file, figure; px_per_unit = 1.5)
 end

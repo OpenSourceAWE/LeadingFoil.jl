@@ -8,6 +8,8 @@
 # The CFD data is deposited on Zenodo: https://doi.org/10.5281/zenodo.16925833
 using LeadingFoil
 
+MASURE_DATA = "/home/agent/data/masure_cfd"
+
 """
     MasureCase
 
@@ -87,13 +89,13 @@ function read_results(file::AbstractString)
 end
 
 """
-    read_masure(root="/home/agent/data/masure_cfd") -> Vector{MasureCase}
+    read_masure() -> Vector{MasureCase}
 
-Every case of every Reynolds number and tube diameter under `root`.
+Every case of every Reynolds number and tube diameter under `MASURE_DATA`.
 """
-function read_masure(root::AbstractString = "/home/agent/data/masure_cfd")
+function read_masure()
     cases = MasureCase[]
-    for re_folder in sort(readdir(root; join = true)),
+    for re_folder in sort(readdir(MASURE_DATA; join = true)),
         folder in readdir(re_folder; join = true)
         startswith(basename(folder), "OF_Results") || continue
         append!(cases, read_results(joinpath(folder, "CFD_profile_results.dat")))
