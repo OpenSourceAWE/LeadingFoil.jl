@@ -11,17 +11,24 @@ const REFERENCE_MARKERS = (:circle, :xcross, :rect, :utriangle, :diamond)
 "Greek symbol and unit of each shape parameter"
 const PARAMETER_LABELS = (t = "t [-]", eta = "η [-]", kappa = "κ [-]", delta = "δ [°]",
     lambda = "λ [-]", phi = "φ [-]")
-"profile of the shape-parameter panels, mid-range in every parameter"
+"profile the shape-parameter panels vary"
 const BASE_PROFILE = LEIProfile(t = 0.08, eta = 0.2, kappa = 0.1, delta = -2, lambda = 0.2)
 
 """
-    parameter_text(profile)
+    series_colour(i)
 
-The shape parameters of `profile` as one short line of text.
+Colour of the `i`-th series of a plot, the palette starting over once it runs out.
 """
-parameter_text(profile::LEIProfile) = join(
+series_colour(i) = Makie.wong_colors()[mod1(i, length(Makie.wong_colors()))]
+
+"""
+    parameter_text(profile, names=fieldnames(LEIProfile))
+
+The shape parameters `names` of `profile` as one short line of text.
+"""
+parameter_text(profile::LEIProfile, names = fieldnames(LEIProfile)) = join(
     ("$(split(PARAMETER_LABELS[name])[1])=$(round(getfield(profile, name); sigdigits = 3))"
-     for name in fieldnames(LEIProfile)), " ")
+     for name in names), " ")
 
 reynolds_text(Re) = "Re=" * replace(string(round(Re; sigdigits = 3)), r"\.0e" => "e")
 
@@ -34,10 +41,9 @@ function default_labels(profiles, Re)
     names = [name for name in fieldnames(LEIProfile)
              if !allequal(getfield.(profiles, name))]
     return map(profiles, Re) do profile, reynolds
-        parts = ["$(split(PARAMETER_LABELS[name])[1])=$(round(getfield(profile, name);
-                     sigdigits = 3))" for name in names]
-        (length(parts) == 0 || !allequal(Re)) && push!(parts, reynolds_text(reynolds))
-        join(parts, " ")
+        isempty(names) && return reynolds_text(reynolds)
+        text = parameter_text(profile, names)
+        allequal(Re) ? text : "$text $(reynolds_text(reynolds))"
     end
 end
 
@@ -53,14 +59,14 @@ title_row!(figure, title) = isempty(title) ||
     Label(figure[0, :], title; fontsize = 1.25 * Makie.theme(:fontsize)[], font = :bold)
 
 """
-    profile_lines!(axis, profile; kwargs...)
+    profile_lines!(axis, profile; drop=0, label=nothing, kwargs...)
 
-The tube and canopy of `profile` drawn into `axis` in one colour.
+The tube and canopy of `profile` drawn into `axis` in one colour, `drop` [-] lower.
 """
-function profile_lines!(axis, profile::LEIProfile; label = nothing, kwargs...)
+function profile_lines!(axis, profile::LEIProfile; drop = 0, label = nothing, kwargs...)
     (; tube, canopy) = profile_coordinates(profile)
-    lines!(axis, tube[:, 1], tube[:, 2]; kwargs...)
-    lines!(axis, canopy[:, 1], canopy[:, 2]; label, kwargs...)
+    lines!(axis, tube[:, 1], tube[:, 2] .- drop; kwargs...)
+    lines!(axis, canopy[:, 1], canopy[:, 2] .- drop; label, kwargs...)
 end
 
 """
@@ -84,7 +90,7 @@ function LeadingFoil.plot_profiles(profiles; labels = nothing, title = "")
     figure = Figure()
     axis = profile_axis(figure[1, 1], profiles; width = 800)
     for (i, profile) in enumerate(profiles)
-        profile_lines!(axis, profile; color = Makie.wong_colors()[i], label = labels[i])
+        profile_lines!(axis, profile; color = series_colour(i), label = labels[i])
     end
     Legend(figure[2, 1], axis; tellwidth = false, tellheight = true, framevisible = false)
     title_row!(figure, title)
@@ -131,8 +137,7 @@ end
 
 The `color` a reference dataset names, else the `i`-th colour of the palette.
 """
-reference_colour(reference, i) =
-    get(reference, :color, Makie.wong_colors()[mod1(i, length(Makie.wong_colors()))])
+reference_colour(reference, i) = get(reference, :color, series_colour(i))
 
 """
     reference_marker(reference, i)
@@ -170,11 +175,7 @@ The shapes of `profiles` in `axis`, one under the other in the palette's colours
 function stacked_shapes!(axis, profiles)
     spacing = 1.5 * maximum(profile.t for profile in profiles) + 0.1
     for (i, profile) in enumerate(profiles)
-        (; tube, canopy) = profile_coordinates(profile)
-        for points in (tube, canopy)
-            lines!(axis, points[:, 1], points[:, 2] .- (i - 1) * spacing;
-                color = Makie.wong_colors()[i])
-        end
+        profile_lines!(axis, profile; drop = (i - 1) * spacing, color = series_colour(i))
     end
     hidedecorations!(axis)
     hidespines!(axis)
@@ -221,7 +222,7 @@ function MakieControlPlots.plot_polars(
     for (i, (profile, reynolds)) in enumerate(zip(profiles, Re))
         polar = [coefficients(profile, angle, reynolds; network) for angle in alpha]
         for (axis, key) in zip(axes, quantities)
-            lines!(axis, alpha, getfield.(polar, key); color = Makie.wong_colors()[i],
+            lines!(axis, alpha, getfield.(polar, key); color = series_colour(i),
                 label = labels[i])
         end
     end
@@ -230,8 +231,9 @@ function MakieControlPlots.plot_polars(
         label = haskey(reference, :color) ? reference.label => (; color = :black) :
             reference.label
         for (axis, key) in zip(axes, quantities)
-            haskey(reference, key) || continue
-            scatter!(axis, reference.alpha, getfield(reference, key); color = colour,
+            # a panel the reference has no data for draws NaN, so its legend still names it
+            values = get(reference, key, fill(NaN, length(reference.alpha)))
+            scatter!(axis, reference.alpha, values; color = colour,
                 marker = reference_marker(reference, k),
                 strokecolor = :white, strokewidth = 1, label)
         end
@@ -260,7 +262,7 @@ function LeadingFoil.plot_pressure(profile::LEIProfile, alpha, Re; labels = noth
     profile_lines!(shape_axis, profile; color = :black)
     for (i, angle) in enumerate(alpha)
         pressure = pressure_distribution(profile, angle, Re; network)
-        colour = Makie.wong_colors()[i]
+        colour = series_colour(i)
         lines!(tube_axis, TUBE_ANGLES, pressure.tube; color = colour, label = labels[i])
         lines!(canopy_axis, CANOPY_X, pressure.upper; color = colour)
         lines!(canopy_axis, CANOPY_X, pressure.lower; color = colour, linestyle = :dash)

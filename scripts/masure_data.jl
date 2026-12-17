@@ -6,7 +6,9 @@
 #   aerodynamics for soft-wing kite design. Wind Energy Science 11(11), 4147-4178, 2026.
 #   https://doi.org/10.5194/wes-11-4147-2026
 # The CFD data is deposited on Zenodo: https://doi.org/10.5281/zenodo.16925833
-using LeadingFoil, Statistics
+using LeadingFoil
+
+MASURE_DATA = "/home/agent/data/masure_cfd"
 
 """
     MasureCase
@@ -87,13 +89,13 @@ function read_results(file::AbstractString)
 end
 
 """
-    read_masure(root="/home/agent/data/masure_cfd") -> Vector{MasureCase}
+    read_masure() -> Vector{MasureCase}
 
-Every case of every Reynolds number and tube diameter under `root`.
+Every case of every Reynolds number and tube diameter under `MASURE_DATA`.
 """
-function read_masure(root::AbstractString = "/home/agent/data/masure_cfd")
+function read_masure()
     cases = MasureCase[]
-    for re_folder in sort(readdir(root; join = true)),
+    for re_folder in sort(readdir(MASURE_DATA; join = true)),
         folder in readdir(re_folder; join = true)
         startswith(basename(folder), "OF_Results") || continue
         append!(cases, read_results(joinpath(folder, "CFD_profile_results.dat")))
@@ -188,6 +190,13 @@ function interpolate_stations(coordinate, value, stations)
 end
 
 """
+    pressure_file(case) -> String
+
+The `OF_Cp` surface file of `case`, which the CFD did not write for every case.
+"""
+pressure_file(case::MasureCase) = joinpath(case.folder, "OF_Cp", "cp_$(case.name).dat")
+
+"""
     pressure_targets(case) -> Vector
 
 The pressure coefficients of `case` at `LeadingFoil.TUBE_ANGLES` and at
@@ -195,7 +204,7 @@ The pressure coefficients of `case` at `LeadingFoil.TUBE_ANGLES` and at
 CFD wrote no pressure file for it.
 """
 function pressure_targets(case::MasureCase)
-    file = joinpath(case.folder, "OF_Cp", "cp_$(case.name).dat")
+    file = pressure_file(case)
     isfile(file) || return fill(NaN, LeadingFoil.PRESSURE_OUTPUTS)
     points = read_surface(file)
     x, y, cp = eachcol(points)

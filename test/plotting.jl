@@ -9,6 +9,9 @@ The points of every line drawn in `axis`, in drawing order.
 """
 line_data(axis) = [plot[1][] for plot in axis.scene.plots if plot isa Lines]
 
+"The labels of the legend below `figure`."
+legend_labels(figure) = [entry.label[] for entry in figure.content[end].entrygroups[][1][2]]
+
 axes_of(figure) = [block for block in figure.content if block isa Axis]
 
 @testset "plots" begin
@@ -32,19 +35,17 @@ axes_of(figure) = [block for block in figure.content if block isa Axis]
                                     for alpha in -180:10.0:180]
         band = only(plot for plot in axes[1].scene.plots if plot isa VSpan)
         @test (band[1][][1], band[2][][1]) == (-10.0, 22.0)
-        labels = [entry.label[] for entry in figure.content[end].entrygroups[][1][2]]
-        @test labels == ["trained α", "κ=0.1", "κ=0.14"]
+        @test legend_labels(figure) == ["trained α", "κ=0.1", "κ=0.14"]
     end
 
     @testset "polars at several Reynolds numbers of one profile are labelled by Re" begin
         figure = plot_polars(PROFILE, [1e6, 2e7]; alpha = -20:5.0:30,
             references = [(label = "data", alpha = [0.0, 10.0], cl = [0.5, 1.2],
                 cd = [0.02, 0.05], cm = [-0.1, -0.1])])
-        labels = [entry.label[] for entry in figure.content[end].entrygroups[][1][2]]
-        @test labels == ["trained α", "Re=1e6", "Re=2e7", "data"]
+        @test legend_labels(figure) == ["trained α", "Re=1e6", "Re=2e7", "data"]
     end
 
-    @testset "polars over the trained angles: chosen panels, shapes beside, no shading" begin
+    @testset "polars over the trained angles: chosen panels, shapes beside, unshaded" begin
         profiles = [PROFILE, LEIProfile(0.1, 0.2, 0.14, -2.0, 0.2, 0.65)]
         figure = plot_polars(profiles, 5e6; alpha = -10:2.0:22, quantities = (:cl, :cd),
             shapes = true)
@@ -60,8 +61,26 @@ axes_of(figure) = [block for block in figure.content if block isa Axis]
                           cl = [0.5], cd = [0.02], cm = [-0.1]) for colour in (:red, :blue)]
         figure = plot_polars(PROFILE, [1e6, 2e7]; alpha = -10:2.0:22, references,
             quantities = (:cl,))
-        labels = [entry.label[] for entry in figure.content[end].entrygroups[][1][2]]
-        @test labels == ["Re=1e6", "Re=2e7", "CFD"]
+        @test legend_labels(figure) == ["Re=1e6", "Re=2e7", "CFD"]
+    end
+
+    @testset "the legend names a reference whichever panel comes first" begin
+        references = [(label = "CFD", alpha = [0.0], cl = [0.5], cd = [0.02], cm = [-0.1])]
+        figure = plot_polars(PROFILE, 5e6; alpha = -10:2.0:22, references,
+            quantities = (:confidence, :cl))
+        @test legend_labels(figure) == ["Re=5e6", "CFD"]
+    end
+
+    @testset "every plot draws more curves than the palette has colours" begin
+        n = length(Makie.wong_colors()) + 1
+        profiles = fill(PROFILE, n)
+        @test length(line_data(axes_of(plot_profiles(profiles))[1])) == 2n
+        shape_axis, cl_axis = axes_of(plot_polars(profiles, 5e6; alpha = 0:10.0:20,
+            quantities = (:cl,), shapes = true))
+        @test length(line_data(shape_axis)) == 2n
+        @test length(line_data(cl_axis)) == n
+        tube_axis = first(axes_of(plot_pressure(PROFILE, range(0, 14, n), 5e6)))
+        @test length(line_data(tube_axis)) == n
     end
 
     @testset "profiles draw the shape the geometry gives" begin

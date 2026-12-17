@@ -19,7 +19,7 @@ Base.@kwdef struct LEIProfile{T <: Real}
     phi::T = 0.65
 end
 
-function LEIProfile(t, eta, kappa, delta, lambda, phi)
+function LEIProfile(t::Real, eta::Real, kappa::Real, delta::Real, lambda::Real, phi::Real)
     LEIProfile(promote(t, eta, kappa, delta, lambda, phi)...)
 end
 
@@ -66,9 +66,10 @@ excess(value, range::NamedTuple) = excess(value, range.low, range.high, range.wi
 """
     alpha_excess(alpha)
 
-How far `alpha` [deg] lies outside the trained angles of attack, as in [`excess`](@ref).
+How far `alpha` [deg], less its full turns, lies outside the trained angles of attack, as
+in [`excess`](@ref).
 """
-alpha_excess(alpha) = excess(alpha, TRAINED_RANGE.alpha)
+alpha_excess(alpha) = excess(alpha - 360 * round(alpha / 360), TRAINED_RANGE.alpha)
 
 """
     shape_excess(profile, Re)

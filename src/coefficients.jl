@@ -7,6 +7,15 @@ the logit of the probability that the CFD converged.
 network_target(cl, cd, cm) = [cl, log(cd), cm]
 
 """
+    trained_confidence(logit, profile, alpha, Re)
+
+The probability of convergence the network gives as `logit`, decaying with the distance of
+`profile`, `alpha` [deg] and `Re` outside the trained data.
+"""
+trained_confidence(logit, profile::LEIProfile, alpha, Re) =
+    sigmoid(logit) * exp(-alpha_excess(alpha) - shape_excess(profile, Re))
+
+"""
     coefficients(profile, alpha, Re; model_size=:large, network)
         -> (; cl, cd, cm, confidence)
 
@@ -22,6 +31,5 @@ function coefficients(profile::LEIProfile, alpha, Re;
         model_size::Symbol = DEFAULT_MODEL_SIZE, network::Network = NETWORKS[model_size])
     output = network_output(network, network_input(profile, alpha, Re))
     cl, cd, cm = output[1], exp(output[2]), output[3]
-    confidence = sigmoid(output[4]) * exp(-alpha_excess(alpha) - shape_excess(profile, Re))
-    return (; cl, cd, cm, confidence)
+    return (; cl, cd, cm, confidence = trained_confidence(output[4], profile, alpha, Re))
 end

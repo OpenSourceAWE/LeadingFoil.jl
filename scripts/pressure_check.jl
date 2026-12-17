@@ -3,7 +3,7 @@
 #   julia --project=scripts -t auto scripts/pressure_check.jl [network file] [figure]
 include("train.jl")
 
-using LeadingFoil: read_network
+using LeadingFoil: read_network, split_stations
 using CairoMakie
 import MakieControlPlots
 
@@ -58,19 +58,6 @@ function integrated(contour, alpha)
 end
 
 """
-    as_pressure(values) -> NamedTuple
-
-Pressure at the stations in the layout `pressure_distribution` returns.
-"""
-function as_pressure(values::AbstractVector)
-    n_tube, n_canopy = length(TUBE_ANGLES), length(CANOPY_X)
-    return (tube = values[1:n_tube], upper = values[n_tube .+ (1:n_canopy)],
-        lower = values[(n_tube + n_canopy) .+ (1:n_canopy)])
-end
-
-surface_points(case) = read_surface(joinpath(case.folder, "OF_Cp", "cp_$(case.name).dat"))
-
-"""
     integration_gaps(network, cases) -> Vector{NamedTuple}
 
 For each case: the network's coefficients, the lift and moment of its pressure and of the
@@ -80,10 +67,10 @@ function integration_gaps(network, cases)
     rows = Vector{Any}(undef, length(cases))
     Threads.@threads for i in eachindex(cases)
         case = cases[i]
-        points = surface_points(case)
+        points = read_surface(pressure_file(case))
         net = coefficients(profile(case), case.alpha, case.Re; network)
         pressure = pressure_distribution(profile(case), case.alpha, case.Re; network)
-        truth = as_pressure(pressure_targets(case))
+        truth = split_stations(pressure_targets(case))
         rows[i] = (net, cfd = (cl = case.cl, cm = case.cm),
             net_pressure = integrated(station_contour(points, case.t, pressure),
                 case.alpha),
@@ -105,7 +92,7 @@ The CFD pressure of `case` on its tube and canopy faces, as a reference of
 `plot_pressure` drawn in `color`.
 """
 function pressure_reference(case::MasureCase, color)
-    points = surface_points(case)
+    points = read_surface(pressure_file(case))
     x, y, cp = eachcol(points)
     tube, upper, lower = surface_parts(points, case.t)
     return (label = @sprintf("CFD, α=%g°", case.alpha), color,
@@ -123,6 +110,7 @@ function plot_distributions(file, network, cases)
     figure = plot_pressure(profile(case), [c.alpha for c in cases], case.Re; network,
         references = pressure_reference.(cases, Makie.wong_colors()[eachindex(cases)]),
         title = "held-out shape")
+    mkpath(dirname(file))
     save(file, figure; px_per_unit = 1.5)
 end
 
@@ -132,7 +120,7 @@ function check(network_file = LeadingFoil.weights_file(LeadingFoil.DEFAULT_MODEL
     cases = training_cases()
     split = split_shapes(cases)
     test = filter(c -> split[shape_key(c)] == :test && converged(c) &&
-                           isfile(joinpath(c.folder, "OF_Cp", "cp_$(c.name).dat")), cases)
+                           isfile(pressure_file(c)), cases)
     rows = integration_gaps(network, test)
     println("held-out converged cases with pressure: $(length(rows))")
     println("| integrated pressure against | cl 50% / 90% / 99% | cm 50% / 90% / 99% |")

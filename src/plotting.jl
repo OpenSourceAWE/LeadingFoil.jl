@@ -13,7 +13,8 @@ function plot_profiles end
         lambda=0.2); title="") -> Figure
 
 One panel per shape parameter of `profile`, each drawing its shape at the low end, the
-middle and the high end of the trained range of that parameter, the others held.
+middle and the high end of the trained range of that parameter, the others held; `phi`,
+trained at 0.65 alone, is drawn at 0.5, 0.65 and 0.8.
 """
 function plot_shape_parameters end
 
@@ -26,6 +27,6 @@ pressure coefficient round the tube against [`TUBE_ANGLES`](@ref), on both canop
 against [`CANOPY_X`](@ref), and the load across the canopy, beside the profile's shape.
 Each of `references`, a `NamedTuple` with `label`, `tube_angle`, `tube`, `upper_x`,
 `upper`, `lower_x`, `lower` and optionally `color`, is drawn as markers. `model_size` and
-`network` are those of [`coefficients`](@ref).
+`network` are those of [`coefficients`](@ref). The Reynolds number follows `title`.
 """
 function plot_pressure end

@@ -23,6 +23,18 @@ convergence logit: one per tube angle and two per canopy position.
 const PRESSURE_OUTPUTS = length(TUBE_ANGLES) + 2 * length(CANOPY_X)
 
 """
+    split_stations(values) -> (; tube, upper, lower)
+
+The `PRESSURE_OUTPUTS` values at the stations, parted into those at [`TUBE_ANGLES`](@ref)
+and those at [`CANOPY_X`](@ref) on the upper and the lower canopy face.
+"""
+function split_stations(values::AbstractVector)
+    n_tube, n_canopy = length(TUBE_ANGLES), length(CANOPY_X)
+    return (tube = values[1:n_tube], upper = values[n_tube .+ (1:n_canopy)],
+        lower = values[(n_tube + n_canopy) .+ (1:n_canopy)])
+end
+
+"""
     pressure_distribution(profile, alpha, Re; model_size=:large, network)
         -> (; tube, upper, lower, load, confidence)
 
@@ -36,10 +48,7 @@ past the CFD's angles of attack the pressure was not trained.
 function pressure_distribution(profile::LEIProfile, alpha, Re;
         model_size::Symbol = DEFAULT_MODEL_SIZE, network::Network = NETWORKS[model_size])
     output = network_output(network, network_input(profile, alpha, Re))
-    n_tube, n_canopy = length(TUBE_ANGLES), length(CANOPY_X)
-    tube = output[4 .+ (1:n_tube)]
-    upper = output[4 + n_tube .+ (1:n_canopy)]
-    lower = output[4 + n_tube + n_canopy .+ (1:n_canopy)]
-    confidence = sigmoid(output[4]) * exp(-alpha_excess(alpha) - shape_excess(profile, Re))
-    return (; tube, upper, lower, load = lower .- upper, confidence)
+    (; tube, upper, lower) = split_stations(@view output[5:end])
+    return (; tube, upper, lower, load = lower .- upper,
+        confidence = trained_confidence(output[4], profile, alpha, Re))
 end

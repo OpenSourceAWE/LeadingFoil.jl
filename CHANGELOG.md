@@ -10,6 +10,14 @@
 
 - New default weights, four hidden layers of 128 instead of 64, so every output changes. On the held-out shapes the mean absolute error falls from 0.0116 to 0.0099 in lift, 0.0015 to 0.00135 in drag and 0.0019 to 0.0016 in moment, and one evaluation takes 2.3 times as long. `confidence` now falls gradually from the CFD's last angle of attack, about 0.55 at 2° past it, instead of staying at one for 2° and then dropping in a step. Lift no longer dips between CFD angles across which the CFD's rises, from each of the four training seeds tried for every size. `data/network.toml` is now `data/network_large.toml`.
 
+### Fixed
+
+- `profile_coordinates` at a camber of exactly the tube's radius, `kappa == t/2`: the canopy leaves the tube at its top and runs level to `eta`, as in Masure's generator and the CFD's meshes. It was up to 0.0005 chord too low.
+- `confidence` ignores full turns of `alpha`, as the coefficients do: 364° gives that of 4° instead of zero.
+- `plot_profiles`, `plot_polars` and `plot_pressure` draw more than seven curves instead of throwing a `BoundsError`; the colours then repeat.
+- The legend of `plot_polars` names the references also where `:confidence` is the first of `quantities`.
+- `LEIProfile` of arguments that are not real numbers throws a `MethodError` instead of overflowing the stack.
+
 ## LeadingFoil v0.1.0 2026-12-07
 
 The first release.

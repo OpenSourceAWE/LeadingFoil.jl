@@ -158,7 +158,7 @@ function render(run_dir = RUN_DIR, assets = ASSETS)
     cases = training_cases()
     plot_lead(joinpath(assets, "preview.png"), cases)
     network = read_network(joinpath(run_dir, "network.toml"))
-    overall = only(filter(e -> e.Re === nothing && e.band == "all", held_out_errors(
+    overall = only(filter(e -> e.Re === nothing && e.band == "all", errors_beside_trees(
         read_csv(joinpath(run_dir, "extra_trees_test.csv")), network)))
     plot_accuracy(joinpath(assets, "accuracy.png"), size_errors(run_dir, cases),
         overall.trees)
