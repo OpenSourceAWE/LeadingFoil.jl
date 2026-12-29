@@ -104,21 +104,31 @@ std::array<double, OUTPUTS> network_output(const Network &network,
     return output;
 }
 
-/// The squared distance of `value` outside `low` to `high`, in units of `width`.
-double excess(double value, double low, double high, double width) {
-    double distance = std::max({low - value, value - high, 0.0}) / width;
+/// Bounds of the training data, and the distance past each at which the penalty reaches one.
+struct Range {
+    double low, high, width;
+};
+
+namespace trained {
+#include "trained_range.hpp"
+}
+
+/// The squared distance of `value` outside `range`, in units of its width.
+double excess(double value, const Range &range) {
+    double distance = std::max({range.low - value, value - range.high, 0.0}) / range.width;
     return distance * distance;
 }
 
 /// How far a shape and a Reynolds number lie outside the trained ones.
 double shape_excess(const leadingfoil_profile &profile, double reynolds) {
-    double kappa_low = std::max(0.04, profile.t / 2);
-    double kappa_high = std::min(0.16, 2.5 * profile.t);
-    return excess(profile.t, 0.03, 0.12, 0.01) + excess(profile.eta, 0.08, 0.4, 0.03) +
-           excess(profile.kappa, kappa_low, kappa_high, 0.01) +
-           excess(profile.delta, -8, 0, 1.5) + excess(profile.lambda, 0.1, 0.4, 0.05) +
-           excess(profile.phi, 0.65, 0.65, 0.1) +
-           excess(std::log(reynolds), std::log(1e6), std::log(2e7), 0.5);
+    const Range kappa{std::max(trained::kappa.low, profile.t / 2),
+                      std::min(trained::kappa.high, 2.5 * profile.t), trained::kappa.width};
+    const Range log_reynolds{std::log(trained::Re.low), std::log(trained::Re.high),
+                             trained::Re.width};
+    return excess(profile.t, trained::t) + excess(profile.eta, trained::eta) +
+           excess(profile.kappa, kappa) + excess(profile.delta, trained::delta) +
+           excess(profile.lambda, trained::lambda) + excess(profile.phi, trained::phi) +
+           excess(std::log(reynolds), log_reynolds);
 }
 
 /// Write `value` as element `i` of an array the caller may have left out.
@@ -156,7 +166,7 @@ int leadingfoil_evaluate(const leadingfoil_profile *profile, leadingfoil_size si
         store(result->cd, i, std::exp(output[LOG_DRAG]));
         store(result->cm, i, output[MOMENT]);
         store(result->confidence, i,
-              std::exp(-outside - excess(degrees, -10, 22, 5)) /
+              std::exp(-outside - excess(degrees, trained::alpha)) /
                   (1 + std::exp(-output[CONVERGENCE])));
         store(result->tube, i, &output[TUBE_PRESSURE], TUBE);
         store(result->upper, i, &output[UPPER_PRESSURE], CANOPY);

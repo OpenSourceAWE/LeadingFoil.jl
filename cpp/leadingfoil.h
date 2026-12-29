@@ -36,7 +36,8 @@ enum {
 };
 
 /* What `leadingfoil_evaluate` fills in for `n` angles of attack; any array may be NULL. The
- * pressure coefficients at all stations of the first angle come first, then those of the second. */
+ * pressure coefficients at all stations of the first angle come first, then those of the second. A
+ * station beyond where the surface ends for the profile holds the value at that end. */
 struct leadingfoil_result {
     double *cl, *cd, *cm;   /* (n) lift, drag and quarter-chord moment, nose up positive */
     double *confidence;     /* (n) from 0 to 1, falling to 0 outside the trained data */
@@ -55,7 +56,7 @@ int leadingfoil_evaluate(const struct leadingfoil_profile *profile, enum leading
  * along the chord. */
 void leadingfoil_pressure_stations(double *tube_angles, double *canopy_x);
 
-/* How many points `leadingfoil_shape` gives the canopy where it gives the tube `n`. */
+/* How many points `leadingfoil_shape` gives the canopy where it gives the tube `n`, at least 2. */
 int leadingfoil_canopy_points(int n);
 
 /* The outline of a profile, its leading edge at (0, 0) and its trailing edge at (1, 0): the tube

@@ -15,7 +15,7 @@ FetchContent_MakeAvailable(leadingfoil)
 target_link_libraries(my_target PRIVATE leadingfoil)
 ```
 
-On its own, `cmake -S cpp -B build` and `cmake --build build` give the library and the example below. A consumer that compiles for one processor can add its `-march` to the target.
+On its own, `cmake -S cpp -B build` and `cmake --build build` give the library and the example below. LeadingFoil's own test suite builds it as well, to compare it with the Julia package, so `Pkg.test` needs CMake 3.21 and a C++20 compiler; using the Julia package needs neither. A consumer that compiles for one processor can add its `-march` to the target.
 
 ## Example
 

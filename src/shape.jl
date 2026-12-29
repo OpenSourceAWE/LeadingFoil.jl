@@ -18,14 +18,14 @@ function cubic_bezier(p0, p1, p2, p3, n)
 end
 
 """
-    hermite_peak(x1, y1, slope1, x2, y2; n=100)
+    hermite_peak(x1, y1, slope1, x2, y2)
 
-Highest of `n - 1` evenly spaced points of the cubic from `(x1, y1)` to `(x2, y2)` with
+Highest of 99 evenly spaced points of the cubic from `(x1, y1)` to `(x2, y2)` with
 `slope1` at its start and zero slope at its end, the end point left out.
 """
-function hermite_peak(x1, y1, slope1, x2, y2; n = 100)
+function hermite_peak(x1, y1, slope1, x2, y2)
     span = x2 - x1
-    return maximum(range(0, 1, n)[1:(end - 1)]) do s
+    return maximum(range(0, 1, 100)[1:(end - 1)]) do s
         (2s^3 - 3s^2 + 1) * y1 + (s^3 - 2s^2 + s) * span * slope1 + (3s^2 - 2s^3) * y2
     end
 end

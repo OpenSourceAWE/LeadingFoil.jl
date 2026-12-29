@@ -1,7 +1,7 @@
 # write_networks(<header> <size>...)
 #
 # Write the trained networks data/network_<size>.toml to <header> as the C++ array `NETWORKS`,
-# every number with the digits it has in the TOML file.
+# every number with the digits it has in the TOML file, in the order of `leadingfoil_size`.
 function(write_networks header)
   set(arrays "")
   set(networks "")
@@ -29,9 +29,30 @@ function(write_networks header)
       endif()
     endforeach()
     string(APPEND arrays "constexpr Layer ${size}_layers[] = {${layers}};\n")
+    list(FIND ARGN ${size} index)
+    string(TOUPPER ${size} name)
+    string(APPEND arrays "static_assert(LEADINGFOIL_${name} == ${index});\n")
     string(APPEND networks "    {${size}_layers, ${size}_input_mean, ${size}_input_scale, "
       "${size}_output_mean, ${size}_output_scale},\n")
   endforeach()
   file(CONFIGURE OUTPUT ${header} @ONLY
     CONTENT "${arrays}constexpr Network NETWORKS[] = {\n${networks}};\n")
+endfunction()
+
+# write_trained_range(<header>)
+#
+# Write each quantity of data/trained_range.toml to <header> as a C++ `Range` of its name.
+function(write_trained_range header)
+  set(file ${CMAKE_CURRENT_SOURCE_DIR}/../data/trained_range.toml)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${file})
+  file(STRINGS ${file} lines REGEX "^[^#]")
+  set(ranges "")
+  foreach(line IN LISTS lines)
+    if(NOT line MATCHES "^([A-Za-z]+) = {low = ([^,]+), high = ([^,]+), width = ([^}]+)}")
+      message(FATAL_ERROR "${file} has a line that is not a range: ${line}")
+    endif()
+    string(APPEND ranges "constexpr Range ${CMAKE_MATCH_1}{"
+      "${CMAKE_MATCH_2}, ${CMAKE_MATCH_3}, ${CMAKE_MATCH_4}};\n")
+  endforeach()
+  file(CONFIGURE OUTPUT ${header} @ONLY CONTENT "${ranges}")
 endfunction()

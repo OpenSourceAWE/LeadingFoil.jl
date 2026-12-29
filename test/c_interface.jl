@@ -19,7 +19,8 @@ function build_library(folder)
     run(pipeline(`cmake -S $source -B $folder -DBUILD_SHARED_LIBS=ON`; stdout = devnull))
     run(pipeline(`cmake --build $folder --config Release --target leadingfoil`;
         stdout = devnull))
-    return joinpath(folder, "libleadingfoil." * Base.Libc.Libdl.dlext)
+    return only(joinpath(root, file) for (root, _, files) in walkdir(folder)
+                for file in files if endswith(file, "leadingfoil." * Base.Libc.Libdl.dlext))
 end
 
 const C_LIBRARY = build_library(mktempdir())
@@ -52,9 +53,13 @@ end
     ok, invalid_argument = 0, 1
 
     @testset "$model_size network answers in C as in Julia" for model_size in MODEL_SIZES
-        outside = LEIProfile(0.13, 0.42, 0.17, 0.5, 0.42, 0.6)
+        past_every_bound = (LEIProfile(0.13, 0.42, 0.17, 0.5, 0.42, 0.6),
+            LEIProfile(0.025, 0.06, 0.035, -9.0, 0.08, 0.7))
+        camber_past_tube_ratio = (LEIProfile(0.1, 0.2, 0.045, -2.0, 0.2, 0.65),
+            LEIProfile(0.04, 0.2, 0.11, -2.0, 0.2, 0.65))
         alpha = [-400.0, -180.0, -95.0, -11.0, 0.0, 4.5, 16.0, 23.0, 180.0, 364.0]
-        for shape in (profile, LEIProfile(0.05, 0.35, 0.06, -7.0, 0.35, 0.65), outside),
+        for shape in (profile, LEIProfile(0.05, 0.35, 0.06, -7.0, 0.35, 0.65),
+                past_every_bound..., camber_past_tube_ratio...),
             Re in (8e5, 5e6, 2.2e7)
             status, result = c_evaluate(shape, model_size, Re, alpha)
             @test status == ok

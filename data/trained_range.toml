@@ -1,0 +1,10 @@
+# Bounds of the CFD data the networks were trained on, and the distance past each bound at
+# which the out-of-data penalty on the confidence reaches one.
+t = {low = 0.03, high = 0.12, width = 0.01} # tube diameter [-]
+eta = {low = 0.08, high = 0.4, width = 0.03} # chordwise position of maximum camber [-]
+kappa = {low = 0.04, high = 0.16, width = 0.01} # height of maximum camber [-], also bounded by t/2 and 2.5t
+delta = {low = -8.0, high = 0.0, width = 1.5} # trailing-edge reflex angle [deg]
+lambda = {low = 0.1, high = 0.4, width = 0.05} # camber tension [-]
+phi = {low = 0.65, high = 0.65, width = 0.1} # leading-edge tension [-]
+alpha = {low = -10.0, high = 22.0, width = 5.0} # angle of attack [deg]
+Re = {low = 1e6, high = 2e7, width = 0.5} # Reynolds number [-], its width in log(Re)
