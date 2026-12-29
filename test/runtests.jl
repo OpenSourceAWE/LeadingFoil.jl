@@ -179,6 +179,15 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
         @test all(canopy[canopy[:, 1] .<= 0.2, 2] .≈ 0.06)
     end
 
+    @testset "profile shape: a camber of any number of decimals has a canopy" begin
+        canopy(t, kappa) =
+            profile_coordinates(LEIProfile(t, 0.2, kappa, -2.0, 0.2, 0.65)).canopy
+        for t in 0.03:0.03:0.12, kappa in 0.0612:0.00037:0.16
+            @test canopy(t, kappa) ≈ canopy(t, round(kappa; digits = 4)) atol = 0.01 norm =
+                points -> maximum(abs, points)
+        end
+    end
+
     @testset "first calls with Float64 arguments compile nothing in a fresh session" begin
         trace = tempname()
         first_calls = """using LeadingFoil
@@ -194,5 +203,6 @@ largest_fall(values) = maximum(accumulate(max, values) .- values)
             "precompile_workload", true)
     end
 
+    include("c_interface.jl")
     include("plotting.jl")
 end

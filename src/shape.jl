@@ -50,15 +50,15 @@ straight_controls(start, stop) =
 
 Angle round the tube, from its leading edge, at which the upper canopy leaves it: 10°
 before the first whole degree from which a cubic tangent to the tube reaches the point of
-maximum camber without rising above it.
+maximum camber without rising above it, both heights rounded to four decimals.
 """
 function seam_angle(t, eta, kappa)
     radius = t / 2
-    for angle in 0:90
+    for angle in 1:89
         peak = hermite_peak(tube_point(radius, angle)..., cotd(angle), eta, kappa)
-        round(peak; digits = 4) <= kappa && return angle - 10
+        round(peak; digits = 4) <= round(kappa; digits = 4) && return angle - 10
     end
-    error("no seam angle for t = $t, eta = $eta, kappa = $kappa")
+    return 80
 end
 
 """

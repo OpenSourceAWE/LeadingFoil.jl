@@ -40,6 +40,8 @@ plot_polars(profile, [1e6, 5e6, 2e7]; alpha = -10:0.25:22)
 
 The [documentation](https://OpenSourceAWE.github.io/LeadingFoil.jl/stable) shows the accuracy against the CFD, the polar over the whole circle, and the trained ranges and method behind this outline.
 
+From C, C++ or any language that calls C, the library in [`cpp/`](cpp) gives the same results without Julia. CMake builds it with the trained networks inside, and the [C interface page](https://OpenSourceAWE.github.io/LeadingFoil.jl/dev/c_interface/) shows how to use it from another project.
+
 ## The model
 
 A fully connected network with 9 inputs, hidden layers of swish units and 89 linear outputs, trained in three sizes. The `model_size` keyword chooses one, as in NeuralFoil, trading speed for accuracy:
