@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>C interface · LeadingFoil.jl</title><meta name="title" content="C interface · LeadingFoil.jl"/><meta property="og:title" content="C interface · LeadingFoil.jl"/><meta property="twitter:title" content="C interface · LeadingFoil.jl"/><meta name="description" content="A neural network that reproduces the CFD of leading-edge-inflatable kite profiles: lift, drag, moment and pressure in microseconds."/><meta property="og:description" content="A neural network that reproduces the CFD of leading-edge-inflatable kite profiles: lift, drag, moment and pressure in microseconds."/><meta property="twitter:description" content="A neural network that reproduces the CFD of leading-edge-inflatable kite profiles: lift, drag, moment and pressure in microseconds."/><meta property="og:url" content="https://OpenSourceAWE.github.io/LeadingFoil.jl/stable/c_interface/"/><meta property="twitter:url" content="https://OpenSourceAWE.github.io/LeadingFoil.jl/stable/c_interface/"/><link rel="canonical" href="https://OpenSourceAWE.github.io/LeadingFoil.jl/stable/c_interface/"/><meta property="og:image" content="https://OpenSourceAWE.github.io/LeadingFoil.jl/stable/assets/preview.png"/><meta property="twitter:image" content="https://OpenSourceAWE.github.io/LeadingFoil.jl/stable/assets/preview.png"/><meta property="twitter:card" content="summary_large_image"/><script data-outdated-warner src="../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL=".."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../assets/documenter.js"></script><script src="../search_index.js"></script><script src="../siteinfo.js"></script><script src="../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../assets/themeswap.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><div class="docs-package-name"><span class="docs-autofit"><a href="../">LeadingFoil.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../">Home</a></li><li><a class="tocitem" href="../shape/">Profile shape</a></li><li><a class="tocitem" href="../polars/">Polars</a></li><li><a class="tocitem" href="../pressure/">Pressure distribution</a></li><li class="is-active"><a class="tocitem" href>C interface</a><ul class="internal"><li><a class="tocitem" href="#In-a-CMake-project"><span>In a CMake project</span></a></li><li><a class="tocitem" href="#Example"><span>Example</span></a></li><li><a class="tocitem" href="#Functions"><span>Functions</span></a></li></ul></li><li><a class="tocitem" href="../method/">Method</a></li><li><a class="tocitem" href="../reference/">Reference</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li class="is-active"><a href>C interface</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>C interface</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/OpenSourceAWE/LeadingFoil.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="C-interface"><a class="docs-heading-anchor" href="#C-interface">C interface</a><a id="C-interface-1"></a><a class="docs-heading-anchor-permalink" href="#C-interface" title="Permalink"></a></h1><p>The folder <code>cpp/</code> holds LeadingFoil as a C++20 library with a C interface: the coefficients, the pressure distribution and the profile&#39;s shape. It has no dependencies, needs no Julia, and reads no file while it runs: the build compiles the three trained networks of <code>data/</code> into it in double precision. It builds on Linux, macOS and Windows, and for WebAssembly.</p><h2 id="In-a-CMake-project"><a class="docs-heading-anchor" href="#In-a-CMake-project">In a CMake project</a><a id="In-a-CMake-project-1"></a><a class="docs-heading-anchor-permalink" href="#In-a-CMake-project" title="Permalink"></a></h2><p>CMake 3.21 or later fetches a fixed version of LeadingFoil and builds the target <code>leadingfoil</code>, a static library unless <code>BUILD_SHARED_LIBS</code> is on:</p><pre><code class="language-cmake hljs">include(FetchContent)
+FetchContent_Declare(leadingfoil
+  URL https://github.com/OpenSourceAWE/LeadingFoil.jl/archive/&lt;tag or commit&gt;.tar.gz
+  SOURCE_SUBDIR cpp)
+FetchContent_MakeAvailable(leadingfoil)
+target_link_libraries(my_target PRIVATE leadingfoil)</code></pre><p>On its own, <code>cmake -S cpp -B build</code> and <code>cmake --build build</code> give the library and the example below. LeadingFoil&#39;s own test suite builds it as well, to compare it with the Julia package, so <code>Pkg.test</code> needs CMake 3.21 and a C++20 compiler; using the Julia package needs neither. A consumer that compiles for one processor can add its <code>-march</code> to the target.</p><h2 id="Example"><a class="docs-heading-anchor" href="#Example">Example</a><a id="Example-1"></a><a class="docs-heading-anchor-permalink" href="#Example" title="Permalink"></a></h2><p><code>cpp/example.c</code> evaluates one profile at several angles of attack in one call:</p><pre><code class="language-c hljs">/* The polar, the pressure and the outline of one profile. */
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+
+#include &quot;leadingfoil.h&quot;
+
+enum { ANGLES = 4, TUBE_POINTS = 80 };
+
+int main(void) {
+    const struct leadingfoil_profile profile = {
+        .t = 0.1, .eta = 0.2, .kappa = 0.1, .delta = -2, .lambda = 0.2, .phi = 0.65};
+    const double alpha[ANGLES] = {0, 5, 10, 15}; /* [deg] */
+
+    double cl[ANGLES], cd[ANGLES], confidence[ANGLES];
+    double upper[ANGLES][LEADINGFOIL_CANOPY_STATIONS];
+    const struct leadingfoil_result result = {
+        .cl = cl, .cd = cd, .confidence = confidence, .upper = upper[0]};
+    if (leadingfoil_evaluate(&amp;profile, LEADINGFOIL_LARGE, 5e6, ANGLES, alpha, &amp;result))
+        return EXIT_FAILURE;
+    for (int i = 0; i &lt; ANGLES; i++)
+        printf(&quot;%4.0f deg: cl %.3f, cd %.4f, confidence %.2f\n&quot;, alpha[i], cl[i], cd[i],
+               confidence[i]);
+
+    double tube_angles[LEADINGFOIL_TUBE_STATIONS], stations[LEADINGFOIL_CANOPY_STATIONS];
+    leadingfoil_pressure_stations(tube_angles, stations);
+    printf(&quot;cp %.3f on the upper face at x = %.2f and 10 deg\n&quot;, upper[2][12], stations[12]);
+
+    const int canopy_points = leadingfoil_canopy_points(TUBE_POINTS);
+    double tube_x[TUBE_POINTS], tube_y[TUBE_POINTS];
+    double *canopy_x = malloc(canopy_points * sizeof *canopy_x);
+    double *canopy_y = malloc(canopy_points * sizeof *canopy_y);
+    if (!canopy_x || !canopy_y ||
+        leadingfoil_shape(&amp;profile, TUBE_POINTS, tube_x, tube_y, canopy_x, canopy_y))
+        return EXIT_FAILURE;
+    printf(&quot;the canopy leaves the tube at (%.3f, %.3f)\n&quot;, canopy_x[0], canopy_y[0]);
+    free(canopy_x);
+    free(canopy_y);
+    return EXIT_SUCCESS;
+}</code></pre><h2 id="Functions"><a class="docs-heading-anchor" href="#Functions">Functions</a><a id="Functions-1"></a><a class="docs-heading-anchor-permalink" href="#Functions" title="Permalink"></a></h2><p>The header documents each function. Angles are in degrees, and the results are those of <a href="../reference/#LeadingFoil.coefficients-Tuple{LEIProfile, Any, Any}"><code>coefficients</code></a>, <a href="../reference/#LeadingFoil.pressure_distribution-Tuple{LEIProfile, Any, Any}"><code>pressure_distribution</code></a> and <a href="../reference/#LeadingFoil.profile_coordinates-Tuple{LEIProfile}"><code>profile_coordinates</code></a>. The load across the canopy is the pressure on the lower face minus that on the upper face.</p><pre><code class="language-c hljs">/* LeadingFoil as C functions: the aerodynamic coefficients, the surface pressure and the shape of
+ * leading-edge-inflatable kite profiles, from the networks LeadingFoil.jl trained on the CFD of
+ * K. R. G. Masure (MSc thesis, TU Delft, 2025). The networks are part of the library.
+ *
+ * Lengths are relative to the chord and angles in degrees. The functions return a
+ * `leadingfoil_status` and write nothing unless it is LEADINGFOIL_OK. They keep no state, so
+ * several threads may call them at once. */
+#ifndef LEADINGFOIL_H
+#define LEADINGFOIL_H
+
+#ifdef __cplusplus
+extern &quot;C&quot; {
+#endif
+
+enum leadingfoil_status {
+    LEADINGFOIL_OK = 0,
+    LEADINGFOIL_INVALID_ARGUMENT = 1 /* not finite, or outside what the function takes */
+};
+
+/* The trained networks, from the fastest to the most accurate. */
+enum leadingfoil_size { LEADINGFOIL_SMALL = 0, LEADINGFOIL_MEDIUM = 1, LEADINGFOIL_LARGE = 2 };
+
+/* The shape of a profile in the parameters of Masure&#39;s thesis. */
+struct leadingfoil_profile {
+    double t;      /* tube diameter, above 0 and at most 1 */
+    double eta;    /* chordwise position of maximum camber */
+    double kappa;  /* height of maximum camber */
+    double delta;  /* trailing-edge reflex angle [deg] */
+    double lambda; /* camber tension */
+    double phi;    /* leading-edge tension; the networks were trained at 0.65 */
+};
+
+enum {
+    LEADINGFOIL_TUBE_STATIONS = 37,  /* of the pressure round the tube */
+    LEADINGFOIL_CANOPY_STATIONS = 24 /* of the pressure on each canopy face */
+};
+
+/* What `leadingfoil_evaluate` fills in for `n` angles of attack; any array may be NULL. The
+ * pressure coefficients at all stations of the first angle come first, then those of the second. A
+ * station beyond where the surface ends for the profile holds the value at that end. */
+struct leadingfoil_result {
+    double *cl, *cd, *cm;   /* (n) lift, drag and quarter-chord moment, nose up positive */
+    double *confidence;     /* (n) from 0 to 1, falling to 0 outside the trained data */
+    double *tube;           /* (LEADINGFOIL_TUBE_STATIONS, n) */
+    double *upper, *lower;  /* (LEADINGFOIL_CANOPY_STATIONS, n) on the canopy&#39;s faces */
+};
+
+/* Evaluate a profile at the `n` angles of attack `alpha` [deg], over the whole circle, and at a
+ * Reynolds number above 0. The pressure is trained from -10 to 22 degrees only. */
+int leadingfoil_evaluate(const struct leadingfoil_profile *profile, enum leadingfoil_size size,
+                         double reynolds, int n, const double *alpha,
+                         const struct leadingfoil_result *result);
+
+/* Where the pressure is given: `tube_angles` (LEADINGFOIL_TUBE_STATIONS) round the tube [deg], zero
+ * at the leading edge and positive over the top, and `canopy_x` (LEADINGFOIL_CANOPY_STATIONS)
+ * along the chord. */
+void leadingfoil_pressure_stations(double *tube_angles, double *canopy_x);
+
+/* How many points `leadingfoil_shape` gives the canopy where it gives the tube `n`, at least 2. */
+int leadingfoil_canopy_points(int n);
+
+/* The outline of a profile, its leading edge at (0, 0) and its trailing edge at (1, 0): the tube
+ * in `n` points, at least 2, and the canopy from the tube to the trailing edge in
+ * `leadingfoil_canopy_points(n)`. */
+int leadingfoil_shape(const struct leadingfoil_profile *profile, int n, double *tube_x,
+                      double *tube_y, double *canopy_x, double *canopy_y);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif</code></pre><script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/+esm';
+mermaid.initialize({
+    startOnLoad: true,
+    theme: "neutral"
+});
+</script></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../pressure/">« Pressure distribution</a><a class="docs-footer-nextpage" href="../method/">Method »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 30 December 2026 09:49">Wednesday 30 December 2026</span>. Using Julia version 1.13.6.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
