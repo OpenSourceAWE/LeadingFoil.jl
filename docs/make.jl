@@ -11,7 +11,7 @@ makedocs(; sitename = "LeadingFoil.jl", checkdocs = :exports,
                       "microseconds.",
         repolink = "https://github.com/OpenSourceAWE/LeadingFoil.jl"),
     pages = ["Home" => "index.md", "Profile shape" => "shape.md", "Polars" => "polars.md",
-        "Pressure distribution" => "pressure.md", "Method" => "method.md",
-        "Reference" => "reference.md"])
+        "Pressure distribution" => "pressure.md", "C interface" => "c_interface.md",
+        "Method" => "method.md", "Reference" => "reference.md"])
 
 deploydocs(; repo = "github.com/OpenSourceAWE/LeadingFoil.jl", devbranch = "main")

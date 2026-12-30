@@ -4,6 +4,7 @@
 
 ### Added
 
+- A C interface in `cpp/`: a C++20 library without dependencies that gives the coefficients, the pressure distribution and the profile's shape, with the three trained networks compiled in. CMake builds it, also from another project.
 - `model_size` keyword on `coefficients`, `pressure_distribution` and `plot_pressure`, choosing among three trained networks in `MODEL_SIZES`: `:small` (4 × 32, about half the time of v0.1.0's network, lift error 0.0176), `:medium` (6 × 64, 1.5 times the time, 0.0105) and `:large` (4 × 128, the default).
 
 ### Changed
@@ -12,6 +13,7 @@
 
 ### Fixed
 
+- `profile_coordinates` of a camber height `kappa` with more than four decimals: it threw "no seam angle" for some, and for others let the canopy leave the tube tens of degrees too far back. Shapes with up to four decimals are unchanged.
 - `profile_coordinates` at a camber of exactly the tube's radius, `kappa == t/2`: the canopy leaves the tube at its top and runs level to `eta`, as in Masure's generator and the CFD's meshes. It was up to 0.0005 chord too low.
 - `confidence` ignores full turns of `alpha`, as the coefficients do: 364° gives that of 4° instead of zero.
 - `plot_profiles`, `plot_polars` and `plot_pressure` draw more than seven curves instead of throwing a `BoundsError`; the colours then repeat.

@@ -18,14 +18,14 @@ function cubic_bezier(p0, p1, p2, p3, n)
 end
 
 """
-    hermite_peak(x1, y1, slope1, x2, y2; n=100)
+    hermite_peak(x1, y1, slope1, x2, y2)
 
-Highest of `n - 1` evenly spaced points of the cubic from `(x1, y1)` to `(x2, y2)` with
+Highest of 99 evenly spaced points of the cubic from `(x1, y1)` to `(x2, y2)` with
 `slope1` at its start and zero slope at its end, the end point left out.
 """
-function hermite_peak(x1, y1, slope1, x2, y2; n = 100)
+function hermite_peak(x1, y1, slope1, x2, y2)
     span = x2 - x1
-    return maximum(range(0, 1, n)[1:(end - 1)]) do s
+    return maximum(range(0, 1, 100)[1:(end - 1)]) do s
         (2s^3 - 3s^2 + 1) * y1 + (s^3 - 2s^2 + s) * span * slope1 + (3s^2 - 2s^3) * y2
     end
 end
@@ -50,15 +50,15 @@ straight_controls(start, stop) =
 
 Angle round the tube, from its leading edge, at which the upper canopy leaves it: 10°
 before the first whole degree from which a cubic tangent to the tube reaches the point of
-maximum camber without rising above it.
+maximum camber without rising above it, both heights rounded to four decimals.
 """
 function seam_angle(t, eta, kappa)
     radius = t / 2
-    for angle in 0:90
+    for angle in 1:89
         peak = hermite_peak(tube_point(radius, angle)..., cotd(angle), eta, kappa)
-        round(peak; digits = 4) <= kappa && return angle - 10
+        round(peak; digits = 4) <= round(kappa; digits = 4) && return angle - 10
     end
-    error("no seam angle for t = $t, eta = $eta, kappa = $kappa")
+    return 80
 end
 
 """

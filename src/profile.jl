@@ -24,21 +24,32 @@ function LEIProfile(t::Real, eta::Real, kappa::Real, delta::Real, lambda::Real, 
 end
 
 """
+    read_ranges(file) -> NamedTuple
+
+The `low` and `high` bound and the `width` of each quantity in the TOML `file`, by name.
+"""
+function read_ranges(file::AbstractString)
+    return (; (Symbol(name) => (low = range["low"], high = range["high"],
+                   width = range["width"]) for (name, range) in TOML.parsefile(file))...)
+end
+
+"""
+    TRAINED_RANGE_FILE
+
+The TOML file holding [`TRAINED_RANGE`](@ref).
+"""
+const TRAINED_RANGE_FILE = joinpath(pkgdir(LeadingFoil), "data", "trained_range.toml")
+
+include_dependency(TRAINED_RANGE_FILE)
+
+"""
     TRAINED_RANGE
 
 Bounds of the CFD data the network was trained on, and the distance past each bound at
-which the out-of-data penalty reaches one. `kappa` is also bounded by `t/2` and `2.5t`.
+which the out-of-data penalty reaches one, for `Re` in `log(Re)`. `kappa` is also bounded
+by `t/2` and `2.5t`.
 """
-const TRAINED_RANGE = (
-    t = (low = 0.03, high = 0.12, width = 0.01),
-    eta = (low = 0.08, high = 0.4, width = 0.03),
-    kappa = (low = 0.04, high = 0.16, width = 0.01),
-    delta = (low = -8.0, high = 0.0, width = 1.5),
-    lambda = (low = 0.1, high = 0.4, width = 0.05),
-    phi = (low = 0.65, high = 0.65, width = 0.1),
-    alpha = (low = -10.0, high = 22.0, width = 5.0),
-    log_Re = (low = log(1e6), high = log(2e7), width = 0.5)
-)
+const TRAINED_RANGE = read_ranges(TRAINED_RANGE_FILE)
 
 """
     network_input(profile, alpha, Re)
@@ -84,5 +95,6 @@ function shape_excess(profile::LEIProfile, Re)
     return excess(profile.t, range.t) + excess(profile.eta, range.eta) +
            excess(profile.kappa, kappa_low, kappa_high, range.kappa.width) +
            excess(profile.delta, range.delta) + excess(profile.lambda, range.lambda) +
-           excess(profile.phi, range.phi) + excess(log(Re), range.log_Re)
+           excess(profile.phi, range.phi) +
+           excess(log(Re), log(range.Re.low), log(range.Re.high), range.Re.width)
 end
